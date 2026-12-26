@@ -1,9 +1,16 @@
 # banjo-tuner
 
-A tuner for 5-string banjo that runs in the browser: microphone tuning, a tone for each string, five tunings and a capo setting. Tap a peg to choose and hear a string, and tap it again to return to auto-detect; tap the drum head or the arrows to change tuning.
+A tuner for a 5-string banjo that runs in the browser, styled on a vintage Vega open-back.
 
-When changing the code, raise the `?v=` number in `index.html` and `sw.js` so phones load the new files together.
+- Tap the round tuner to start or stop listening.
+- Tap a string button to choose and hear that string; tap it again to return to auto-detect.
+- Tap the tuning name or arrows to change tuning; − and + set the capo.
+- Swipe, or use the tabs, between the pegs, the whole banjo and a view you can spin.
 
 ## On an iPhone
 
-Open the GitHub Pages address in Safari, then tap Share → Add to Home Screen. Tap **Start tuner** and allow the microphone.
+Open the GitHub Pages address in Safari, then tap Share → Add to Home Screen.
+
+## Code
+
+`pitch.js` is the pitch detection, `app.js` the tuner and controls, `scene.js` the 3D banjo (three.js, MIT licence, in `vendor/`). When changing code, raise the `?v=` number in `index.html`, `app.js` and `sw.js` so phones load the new files together.

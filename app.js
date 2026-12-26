@@ -1,127 +1,107 @@
 const $ = id => document.getElementById(id);
-const saved = JSON.parse(localStorage.getItem("banjo") || "{}");
+let saved = {};
+try { saved = JSON.parse(localStorage.getItem("banjo") || "{}") || {}; } catch {}
 let tuning = TUNINGS[saved.tuning] ? saved.tuning : 0;
 let capo = saved.capo >= 0 && saved.capo <= 7 ? saved.capo : 0;
-let locked = null;           // string index held by the player, or null for auto
+let locked = null;            // string index held by the player, or null for auto
 let audio, stream, source, analyser, frame, starting = false, started = 0, peak = 0;
 let tone, mutedUntil = 0, recent = [], lastHeard = 0, lastRun = 0;
-let target = -50, angle = -50, speed = 0, inTune = false, shown = null, smooth = 0;
+let target = 0, shownCents = 0, speed = 0, inTune = false, shown = null, smooth = 0, hearing = false;
+let banjo = null, view = "pegs";
 
 const midiOf = i => TUNINGS[tuning].midi[i] + capo;
 const targets = () => [0,1,2,3,4].map(i => freqOf(midiOf(i)));
+const label = i => i === 0 ? noteOf(midiOf(i)).toLowerCase() : noteOf(midiOf(i));
+const ORD = ["5th", "4th", "3rd", "2nd", "1st"];
 
-/* ---------- The banjo: pegs play strings, the head changes tuning ---------- */
-const PEGS = [[112,188],[106,108],[106,50],[254,50],[254,108]];   // tuner buttons for strings 5, 4, 3, 2, 1
-function button(label, onTap, inner, id) {
-  return `<g role="button" tabindex="0" aria-label="${label}" data-tap="${onTap}" ${id ? `id="${id}"` : ""}>${inner}</g>`;
-}
-const grad = (id, stops, attrs = 'x1="0" y1="0" x2="1" y2="1"') =>
-  `<linearGradient id="${id}" ${attrs}>${stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("")}</linearGradient>`;
-const DEFS = `<defs>
-  ${grad("wood", [[0, "#2a160c"], [.35, "#5b3319"], [.55, "#3d2010"], [.8, "#633a1d"], [1, "#2a160c"]], 'x1="0" y1="0" x2="1" y2=".15"')}
-  ${grad("ebony", [[0, "#0d0a08"], [.5, "#2a211b"], [1, "#0d0a08"]], 'x1="0" y1="0" x2="1" y2="0"')}
-  ${grad("nickel", [[0, "#f4f4f0"], [.3, "#8d918f"], [.5, "#e6e7e3"], [.75, "#6d7270"], [1, "#c9ccc8"]])}
-  ${grad("pearl", [[0, "#fbf8ef"], [.4, "#d8dcd6"], [.65, "#efe6e2"], [1, "#b9bfb8"]])}
-  <radialGradient id="skin" cx=".45" cy=".35" r=".75"><stop offset="0" stop-color="#f3eddc"/><stop offset=".8" stop-color="#ded3b8"/><stop offset="1" stop-color="#c2b494"/></radialGradient>
-</defs>`;
-function drawBanjo() {
-  const u = TUNINGS[tuning];
-  const hooks = Array.from({ length: 24 }, (_, i) => `<g transform="rotate(${i * 15 + 7.5} 180 318)">
-    <rect x="178" y="209" width="4" height="17" rx="1" fill="url(#nickel)"/><circle cx="180" cy="209" r="3.2" fill="url(#nickel)" stroke="#3c403f" stroke-width=".6"/></g>`).join("");
-  const stringX = i => (i === 0 ? 167 : 180 + (i - 2.5) * 8);
-  const posts = PEGS.map(([x, y], i) => {
-    const end = i === 0 ? 167 : x < 180 ? 164 : 196, side = x < 180 ? 1 : -1;
-    return `<rect x="${Math.min(x, end)}" y="${y - 2.5}" width="${Math.abs(end - x)}" height="5" fill="url(#nickel)"/>
-      <rect x="${x + side * 7 - 3}" y="${y - 5}" width="6" height="10" rx="1.5" fill="url(#nickel)"/>
-      <circle cx="${end}" cy="${y}" r="4" fill="url(#nickel)" stroke="#2b2d2c" stroke-width=".8"/>`;
-  }).join("");
-  const strings = PEGS.map(([, y], i) => {
-    const post = i === 0 ? 167 : i < 3 ? 164 : 196, nut = i === 0 ? "" : `L${stringX(i)} 137`;
-    return `<path fill="none" d="M${post} ${y}${nut}L${stringX(i)} 344" stroke="${i === 1 ? "#cdb98a" : "#d9dcd8"}" stroke-width="${[.7, 1.5, 1.1, .8, .7][i]}"/>`;
-  }).join("");
-  const pegs = PEGS.map(([x, y], i) => {
-    const left = x < 180, on = i === locked, tx = left ? x - 40 : x + 40;
-    return button(`String ${5 - i}, ${noteOf(midiOf(i))}. ${i === locked ? "Chosen. Tap for auto" : "Choose and play"}`, `peg:${i}`,
-      `<rect x="${left ? x - 66 : x - 16}" y="${y - 24}" width="82" height="48" fill="transparent"/>
-       <ellipse cx="${x}" cy="${y}" rx="9" ry="17" fill="url(#pearl)" stroke="${on ? "#d8b36a" : "#5d625f"}" stroke-width="${on ? 3 : 1}"/>
-       <text x="${tx}" y="${y + 8}" font-size="26" fill="${on ? "#e7c67f" : "#f1ead7"}" text-anchor="middle">${noteOf(midiOf(i))}</text>
-       <text x="${tx}" y="${y + 20}" font-size="9" letter-spacing="1" fill="#f1ead7" opacity=".6" text-anchor="middle">${["5TH", "4TH", "3RD", "2ND", "1ST"][i]}</text>`, `peg${i}`);
-  }).join("");
-  const dots = TUNINGS.map((_, i) => `<circle cx="${180 + (i - 2) * 9}" cy="330" r="2" fill="#4a3b28" opacity="${i === tuning ? 1 : .28}"/>`).join("");
-  const arrow = (x, by, label, d) => button(label, `step:${by}`,
-    `<rect x="${x - 24}" y="270" width="48" height="60" fill="transparent"/><path d="${d}" fill="none" stroke="#f1ead7" stroke-width="1.5"/>`);
-  $("banjo").innerHTML = `${DEFS}
-    <path d="M148 14C160 20 170 6 180 3C190 6 200 20 212 14C208 34 200 46 202 66C204 90 214 104 208 122C204 134 198 136 196 146H164C162 136 156 134 152 122C146 104 156 90 158 66C160 46 152 34 148 14Z" fill="url(#wood)" stroke="#e8dfc8" stroke-width="1"/>
-    <path d="M180 18l4 9-4 9-4-9zM180 72c9 6 9 14 0 20-9 6-9 14 0 20M180 46l3 5-3 5-3-5z" fill="url(#pearl)" stroke="url(#pearl)" stroke-width="1.2"/>
-    <path d="M165 140h30l3 90h-36z" fill="url(#ebony)" stroke="#e8dfc8" stroke-width="1"/>
-    ${[158, 176, 193, 209].map(y => `<path d="M164 ${y}h32" stroke="#b9bdb9" stroke-width="1.6"/><path d="M164 ${y + 1.2}h32" stroke="#000" stroke-width=".6" opacity=".5"/>`).join("")}
-    ${[167, 201].map(y => `<circle cx="180" cy="${y}" r="3" fill="url(#pearl)"/>`).join("")}
-    <rect x="164" y="136" width="32" height="4" fill="#efe8d6"/>
-    ${posts}
-    ${button(`Tuning ${u.name}. Next tuning`, "step:1", `<circle cx="180" cy="318" r="113" fill="url(#wood)"/><circle cx="180" cy="318" r="102" fill="url(#nickel)"/><circle cx="180" cy="318" r="94" fill="url(#skin)" stroke="#5d625f"/>${hooks}`, "head")}
-    <g pointer-events="none">${strings}
-      <rect x="112" y="252" width="136" height="34" fill="url(#skin)" opacity=".94"/>
-      <text x="180" y="277" font-size="${u.name.length > 8 ? 23 : 27}" font-style="italic" fill="#2b2016" text-anchor="middle" id="tuningName">${u.name}</text>
-      <path d="M152 310q28-7 56 0l-3 7h-50z" fill="#8a5c33" stroke="#3d2010" stroke-width=".7"/>
-      ${dots}</g>
-    ${arrow(36, -1, "Previous tuning", "M42 288l-11 12 11 12")}${arrow(324, 1, "Next tuning", "M318 288l11 12-11 12")}
-    ${pegs}`;
-}
-function tap(el) {
-  const [kind, value] = el.dataset.tap.split(":");
-  if (kind === "peg") {
-    locked = locked === +value ? null : +value;
+/* ---------- string buttons over the banjo ---------- */
+const pegs = ORD.map((ord, i) => {
+  const b = document.createElement("button");
+  b.className = "peg"; b.id = `peg${i}`; b.innerHTML = `<b></b><small>${ord}</small><i></i>`;
+  b.onclick = () => {
+    locked = locked === i ? null : i;
     clearMeter(idleText()); draw();
-    if (locked !== null) play(targets()[locked]);
-    else { tone?.stop(); mutedUntil = 0; }
-  }
-  else { tuning = (tuning + +value + TUNINGS.length) % TUNINGS.length; clearMeter(idleText()); draw(); }
+    if (locked !== null) play(targets()[i]); else { tone?.stop(); mutedUntil = 0; }
+  };
+  $("pegs").append(b);
+  return b;
+});
+// lights the chosen (or heard) string on the screen and on the banjo
+function lightUp() {
+  const i = locked ?? shown;
+  const off = shown !== null && !inTune;
+  pegs.forEach((b, n) => {
+    b.classList.toggle("on", n === i);
+    b.classList.toggle("good", n === i && shown !== null && inTune);
+    b.querySelector("i").textContent = n === shown && off ? (smooth < 0 ? "▲" : "▼") : "";
+  });
+  banjo?.light(i ?? -1, shown !== null && inTune ? "#1fbf5a" : "#d67800");
 }
 
 function draw() {
   localStorage.setItem("banjo", JSON.stringify({ tuning, capo }));
-  drawBanjo();
+  $("tuningName").textContent = TUNINGS[tuning].name;
+  pegs.forEach((b, i) => {
+    b.querySelector("b").textContent = label(i);
+    b.setAttribute("aria-label", `${ORD[i]} string, ${noteOf(midiOf(i))}. ${i === locked ? "Chosen. Tap for auto" : "Choose and play"}`);
+  });
   $("auto").setAttribute("aria-pressed", locked === null);
-  $("auto").textContent = locked === null ? "Auto" : `String ${5 - locked} chosen`;
+  $("auto").textContent = locked === null ? "Auto" : `${ORD[locked]} chosen`;
   $("capoText").textContent = capo ? `Capo ${capo}` : "No capo";
-  $("fifth").textContent = capo ? `Spike the 5th string at fret ${5 + capo}` : "";
+  $("fifth").textContent = capo ? `Spike 5th string at fret ${5 + capo}` : "";
+  $("foot").textContent = `${TUNINGS[tuning].name.toUpperCase()} · 440`;
+  lightUp();
 }
 
-/* ---------- The dial ---------- */
-const point = (deg, r) => [180 + r * Math.sin(deg * Math.PI / 180), 168 - r * Math.cos(deg * Math.PI / 180)];
-function drawDial() {
-  const ticks = Array.from({ length: 41 }, (_, i) => {
-    const d = -50 + i * 2.5, major = i % 10 === 0, [x1, y1] = point(d, 142), [x2, y2] = point(d, major ? 128 : i % 2 ? 138 : 134);
-    return `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#221a12" stroke-width="${major ? 1.6 : .7}"/>`;
-  }).join("");
-  const labels = [-50, -25, 0, 25, 50].map(d => { const [x, y] = point(d, 156); return `<text x="${x}" y="${y + 3}" font-size="11" fill="#221a12" text-anchor="middle">${d > 0 ? "+" + d : d}</text>`; }).join("");
-  const arc = (from, to, r, color, width) => { const [a, b] = point(from, r), [c, d] = point(to, r); return `<path d="M${a} ${b}A${r} ${r} 0 0 1 ${c} ${d}" fill="none" stroke="${color}" stroke-width="${width}"/>`; };
-  $("dial").innerHTML = `${arc(-50, 50, 142, "#221a12", .8)}${arc(-6, 6, 122, "#3f6045", 5)}${ticks}${labels}
-    <text x="62" y="152" font-size="12" letter-spacing="2" fill="#7a3428">FLAT</text><text x="298" y="152" font-size="12" letter-spacing="2" fill="#7a3428" text-anchor="end">SHARP</text>
-    <text x="180" y="104" font-size="10" letter-spacing="3" fill="#221a12" opacity=".55" text-anchor="middle">CENTS</text>
-    <g id="needle"><path d="M178.6 168L179.6 30h.8l1 138z" fill="#17110c"/></g>
-    <path d="M160 180a20 20 0 0 1 40 0z" fill="#1d1712"/><circle cx="180" cy="170" r="4" fill="#a8894f"/>`;
+/* ---------- the round tuner ---------- */
+const point = (a, r) => [195 + r * Math.sin(a * Math.PI / 180), 190 - r * Math.cos(a * Math.PI / 180)];
+const SEGS = [];
+function buildTuner() {
+  for (let i = -10; i <= 10; i++) {
+    const a = i * 8.4, r0 = 108 - (i ? 0 : 6), r1 = 138 + (i ? 0 : 8);
+    const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    p.setAttribute("d", `M${point(a - 2.7, r0)}L${point(a - 3.1, r1)}L${point(a + 3.1, r1)}L${point(a + 2.7, r0)}Z`);
+    $("segs").append(p);
+    SEGS.push(p);
+  }
 }
-// A weighted needle: it swings toward the reading and settles, like an analog tuner
+let lastLit = "";
+// the lights sweep toward the reading like a weighted needle, then settle
 function swing(now) {
   const dt = Math.min(0.05, (now - (swing.last || now)) / 1000);
   swing.last = now;
-  speed += ((target - angle) * 45 - speed * 9) * dt;
-  angle = Math.max(-58, Math.min(58, angle + speed * dt));
-  $("needle").setAttribute("transform", `rotate(${angle.toFixed(2)} 180 168)`);
+  speed += ((target - shownCents) * 60 - speed * 13) * dt;
+  shownCents += speed * dt;
+  const at = hearing ? Math.round(Math.max(-50, Math.min(50, shownCents)) / 5) : null;
+  const key = `${at}|${inTune}`;
+  if (key !== lastLit) {
+    lastLit = key;
+    SEGS.forEach((p, n) => {
+      const i = n - 10, color = Math.abs(i) <= 1 ? "#39ff7a" : Math.abs(i) <= 5 ? "#ffd83a" : "#ff5238";
+      const lit = at !== null && (inTune ? Math.abs(i) <= 1 : i === at || (at < 0 ? i < 0 && i > at : i > 0 && i < at));
+      p.setAttribute("fill", lit ? color : "#ffffff14");
+      p.classList.toggle("lit", lit);
+    });
+  }
   requestAnimationFrame(swing);
 }
-
+function face(note, status) {
+  $("note").textContent = note;
+  $("status").textContent = status;
+}
 function clearMeter(text) {
   recent = [];
   shown = null;
   inTune = false;
-  target = -50;            // the needle rests at the left
-  $("note").textContent = "–";
-  $("meter").classList.remove("in");
-  $("status").textContent = text;
+  hearing = false;
+  target = shownCents = speed = 0;
+  face(locked === null ? "–" : noteOf(midiOf(locked)), text);
+  $("cents").textContent = "";
+  $("tuner").classList.remove("in");
+  $("flatArrow").classList.remove("on"); $("sharpArrow").classList.remove("on");
+  lightUp();
 }
-const idleText = () => stream ? "Pluck a string" : "Tap Start tuner, then pluck a string";
+const idleText = () => stream ? "PLUCK A STRING" : "TAP TO LISTEN";
 
 function context() {
   audio ||= new (window.AudioContext || window.webkitAudioContext)();
@@ -161,7 +141,7 @@ function listen(now) {
   const buf = new Float32Array(analyser.fftSize);
   analyser.getFloatTimeDomainData(buf);
   for (const v of buf) peak = Math.max(peak, Math.abs(v));
-  if (now - started > 4000 && peak < 0.0005) return clearMeter("No sound from the mic. Stop, then start again.");
+  if (now - started > 4000 && peak < 0.0005) return clearMeter("NO SOUND · TAP TWICE");
   const f = detectPitch(buf, audio.sampleRate);
   if (!f) { if (now - lastHeard > 2500 && shown !== null) clearMeter(idleText()); return; }
   // wait for 3 readings that agree, so noise and the pluck itself do not move the needle
@@ -174,14 +154,18 @@ function listen(now) {
 
 function show(f) {
   const t = targets(), i = locked ?? nearestString(f, t), raw = centsBetween(f, t[i]);
-  smooth = shown === i ? smooth + (raw - smooth) * 0.25 : raw;
+  smooth = shown === i ? smooth + (raw - smooth) * 0.3 : raw;
   shown = i;
-  inTune = Math.abs(smooth) <= (inTune ? 9 : 6);   // stays green through a small wobble
+  hearing = true;
+  inTune = Math.abs(smooth) <= (inTune ? 7 : 5);   // stays green through a small wobble
   target = Math.max(-50, Math.min(50, smooth));
-  $("note").textContent = noteOf(midiOf(i));
-  $("meter").classList.toggle("in", inTune);
-  const off = Math.abs(smooth) > 99 ? "far" : Math.round(Math.abs(smooth)) + " cents";
-  $("status").textContent = `String ${5 - i}: ` + (inTune ? "in tune" : smooth < 0 ? `${off} flat, tighten` : `${off} sharp, loosen`);
+  const far = Math.abs(smooth) > 99;
+  face(noteOf(midiOf(i)), `${ORD[i].toUpperCase()} · ${inTune ? "IN TUNE" : smooth < 0 ? "TIGHTEN" : "LOOSEN"}`);
+  $("cents").textContent = inTune ? "" : far ? "FAR OFF" : `${Math.round(Math.abs(smooth))} CENTS ${smooth < 0 ? "FLAT" : "SHARP"}`;
+  $("tuner").classList.toggle("in", inTune);
+  $("flatArrow").classList.toggle("on", !inTune && smooth < 0);
+  $("sharpArrow").classList.toggle("on", !inTune && smooth > 0);
+  lightUp();
 }
 
 function stop() {
@@ -189,7 +173,7 @@ function stop() {
   source?.disconnect();
   stream?.getTracks().forEach(t => t.stop());
   stream = null;
-  $("mic").textContent = "Start tuner";
+  $("tuner").setAttribute("aria-label", "Start tuner");
   clearMeter(idleText());
 }
 
@@ -205,29 +189,84 @@ async function start() {
     analyser = ctx.createAnalyser();
     analyser.fftSize = 4096;
     source.connect(analyser);
-    $("mic").textContent = "Stop tuner";
-    clearMeter("Pluck a string");
+    $("tuner").setAttribute("aria-label", "Stop tuner");
+    clearMeter("PLUCK A STRING");
     started = performance.now();
     peak = 0;
     mutedUntil = 0;
     frame = requestAnimationFrame(listen);
   } catch (e) {
     stop();
-    clearMeter(e.name === "NotAllowedError"
-      ? "Microphone is blocked. Allow it in your browser settings, then try again. String tones still work."
-      : "Could not start the microphone. String tones still work.");
+    clearMeter(e.name === "NotAllowedError" ? "MIC IS BLOCKED" : "MIC DID NOT START");
   }
   starting = false;
 }
 
-$("banjo").onclick = e => { const el = e.target.closest("[data-tap]"); if (el) tap(el); };
-$("banjo").onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target.dataset.tap) { e.preventDefault(); const label = e.target.getAttribute("aria-label"); tap(e.target); $("banjo").querySelector(`[aria-label="${label}"]`)?.focus(); } };
+/* ---------- controls ---------- */
+const retune = by => { tuning = (tuning + by + TUNINGS.length) % TUNINGS.length; clearMeter(idleText()); draw(); };
+$("prev").onclick = () => retune(-1);
+$("next").onclick = () => retune(1);
+$("tuningName").onclick = () => retune(1);
 $("auto").onclick = () => { locked = null; tone?.stop(); mutedUntil = 0; clearMeter(idleText()); draw(); };
 $("down").onclick = () => { capo = Math.max(0, capo - 1); clearMeter(idleText()); draw(); };
 $("up").onclick = () => { capo = Math.min(7, capo + 1); clearMeter(idleText()); draw(); };
-$("mic").onclick = () => stream ? stop() : start();
+$("tuner").onclick = () => stream ? stop() : start();
+$("tuner").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("tuner").onclick(); } };
+
+/* ---------- views: swipe or tap the tabs; drag to spin ---------- */
+const VIEWS = ["pegs", "full", "spin"];
+function setView(name) {
+  view = name;
+  document.body.dataset.view = name;
+  VIEWS.forEach(v => $(`tab-${v}`).setAttribute("aria-pressed", v === name));
+  banjo?.setView(name);
+}
+VIEWS.forEach(v => { $(`tab-${v}`).onclick = () => setView(v); });
+let drag = null;
+$("stage").addEventListener("pointerdown", e => { if (!e.target.closest("button")) drag = { x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY }; });
+addEventListener("pointermove", e => {
+  if (!drag || view !== "spin") return;
+  banjo?.orbit(e.clientX - drag.px, e.clientY - drag.py);
+  drag.px = e.clientX; drag.py = e.clientY;
+});
+addEventListener("pointerup", e => {
+  if (drag && view !== "spin") {
+    const dx = e.clientX - drag.x, n = VIEWS.indexOf(view);
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(e.clientY - drag.y)) setView(VIEWS[Math.max(0, Math.min(2, n + (dx < 0 ? 1 : -1)))]);
+  }
+  drag = null;
+});
+addEventListener("pointercancel", () => { drag = null; });
+
+// without 3D the string buttons still work, in a plain row
+async function load3d() {
+  try {
+    const { createBanjo } = await import("./scene.js?v=6");
+    banjo = createBanjo($("banjo"));
+    banjo.onDraw((points, settled) => {
+      const width = $("stage").clientWidth;
+      pegs.forEach((b, i) => {
+        const [x, y] = points[i], side = x < width / 2 ? -36 : 36;
+        b.style.left = `${Math.max(28, Math.min(width - 28, x + side))}px`;
+        b.style.top = `${y + [0, 7, -9, -9, 7][i]}px`;
+      });
+      $("pegs").classList.toggle("ready", settled);
+    });
+    new ResizeObserver(() => banjo.resize($("stage").clientWidth, $("stage").clientHeight)).observe($("stage"));
+    setView(view);
+    lightUp();
+    $("loading").remove();
+  } catch (e) {
+    console.warn(e);
+    document.body.classList.add("flat");
+    $("loading").textContent = "The 3D banjo could not load. The tuner still works.";
+  }
+}
+
 document.addEventListener("visibilitychange", () => { if (document.hidden && stream) stop(); });
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
-drawDial();
+buildTuner();
+clearMeter(idleText());
 draw();
 requestAnimationFrame(swing);
+load3d();

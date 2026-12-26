@@ -5,27 +5,43 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Banjo">
-<meta name="theme-color" content="#1a2329">
+<meta name="theme-color" content="#4a2e1a">
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Banjo Tuner</title>
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/geometries/RoundedBoxGeometry.js":"./vendor/RoundedBoxGeometry.js","three/addons/environments/RoomEnvironment.js":"./vendor/RoomEnvironment.js"}}</script>
 </head>
-<body>
-<h1>Holler &amp; String</h1>
-<svg id="banjo" viewBox="0 0 360 340" role="group" aria-label="Banjo: tap a peg to hear a string, tap the head to change tuning"></svg>
-<div id="meter">
-  <svg id="dial" viewBox="0 0 360 180" aria-hidden="true"></svg>
-  <div id="reading"><span id="note">–</span><span id="status" aria-live="polite">Tap Start tuner, then pluck a string</span></div>
-</div>
-<button id="mic">Start tuner</button>
-<div class="row">
-  <button id="down" aria-label="Capo down">−</button><span id="capoText"></span><button id="up" aria-label="Capo up">+</button>
+<body data-view="pegs">
+<header><button id="prev" aria-label="Previous tuning">‹</button><button id="tuningName" aria-live="polite">Open G</button><button id="next" aria-label="Next tuning">›</button></header>
+<nav aria-label="Views"><button id="tab-pegs" aria-pressed="true">Pegs</button><button id="tab-full">Whole</button><button id="tab-spin">Spin</button></nav>
+<main id="stage">
+  <canvas id="banjo" aria-hidden="true"></canvas>
+  <p id="loading">Fetching your banjo…</p>
+  <div id="pegs" role="group" aria-label="Strings"></div>
+</main>
+<div id="controls">
+  <button id="down" aria-label="Capo down">−</button><span id="capoText">No capo</span><button id="up" aria-label="Capo up">+</button>
   <button id="auto" aria-pressed="true">Auto</button>
 </div>
 <p id="fifth"></p>
-<p id="version">Version 5</p>
-<script src="pitch.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<svg id="tuner" viewBox="0 0 390 300" preserveAspectRatio="xMidYMin meet" role="button" tabindex="0" aria-label="Start tuner">
+  <defs>
+    <radialGradient id="body" cx=".4" cy=".2" r="1"><stop offset="0" stop-color="#4a4d52"/><stop offset=".45" stop-color="#17181b"/><stop offset="1" stop-color="#050506"/></radialGradient>
+    <radialGradient id="blue" cx=".5" cy=".62" r=".6"><stop offset="0" stop-color="#1b3f8f"/><stop offset="1" stop-color="#050914"/></radialGradient>
+    <radialGradient id="green" cx=".5" cy=".62" r=".6"><stop offset="0" stop-color="#0f7a3c"/><stop offset="1" stop-color="#050914"/></radialGradient>
+  </defs>
+  <circle cx="195" cy="190" r="176" fill="url(#body)" stroke="#6b6f76" stroke-width="2"/><circle cx="195" cy="190" r="160" fill="#000"/><circle id="lcd" cx="195" cy="190" r="153"/>
+  <g id="segs"></g>
+  <text id="note" x="195" y="200" font-size="100">–</text>
+  <text id="status" x="195" y="232" font-size="18" aria-live="polite">TAP TO LISTEN</text>
+  <text id="cents" x="195" y="254" font-size="14"></text>
+  <path id="flatArrow" d="M88 222l22-15v30z"/><path id="sharpArrow" d="M302 222l-22-15v30z"/>
+  <text class="small" x="78" y="272">♭ FLAT</text><text class="small" x="312" y="272">SHARP ♯</text>
+  <text class="small" id="foot" x="195" y="286">OPEN G · 440</text>
+</svg>
+<p id="version">Version 6</p>
+<script src="pitch.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>

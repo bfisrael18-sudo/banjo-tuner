@@ -1,7 +1,10 @@
 // Fresh copy when online, saved copy when offline
-const CACHE = "banjo-v5";
-const FILES = ["./", "index.html", "style.css?v=5", "ridges.svg", "app.js?v=5", "pitch.js?v=5", "manifest.webmanifest", "icon-180.png", "icon-512.png"];
+const CACHE = "banjo-v6";
+const FILES = ["./", "index.html", "style.css?v=6", "app.js?v=6", "pitch.js?v=6", "scene.js?v=6", "manifest.webmanifest", "icon-180.png", "icon-512.png",
+  "art/leather.jpg", "art/peghead.jpg", "art/skin.jpg", "art/star.png",
+  "vendor/three.module.js", "vendor/three.core.js", "vendor/RoomEnvironment.js", "vendor/RoundedBoxGeometry.js"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
+self.addEventListener("activate", e => e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))));
 self.addEventListener("fetch", e => {
   if (e.request.method !== "GET") return;
   e.respondWith(fetch(e.request, { cache: "no-cache" }).then(res => {
