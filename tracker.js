@@ -137,7 +137,7 @@ function combine(history, targets) {
   if (!parts.length) return null;
   // the fundamental leads when it is loud and the overtones broadly back it up
   const first = parts.find(p => p.h === 1), others = parts.filter(p => p.h > 1);
-  if (first) first.weight *= first.share < 0.5 ? first.share : !others.length || Math.abs(first.value - middle(others.map(p => p.value))) < 8 ? 2 : 1;
+  if (first) first.weight *= first.share < 0.5 ? first.share : !others.length || Math.abs(first.value - middle(others.map(p => p.value))) < 8 ? 2 : 0.2;
   parts.sort((a, b) => a.value - b.value);
   let seen = 0;
   const half = parts.reduce((t, p) => t + p.weight, 0) / 2, centre = parts.find(p => (seen += p.weight) >= half).value;
