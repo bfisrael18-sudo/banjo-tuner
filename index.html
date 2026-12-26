@@ -27,6 +27,8 @@ button[aria-pressed=true]{background:var(--ink);color:var(--dark);border-color:v
 #strings{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px}
 #strings button{display:flex;flex-direction:column;align-items:center;justify-content:center;height:80px;padding:0;border-radius:16px;font-size:22px}
 #strings small{font-size:12px;opacity:.75}
+#level{height:8px;border-radius:4px;background:var(--wood);margin-top:10px;overflow:hidden} #level div{height:100%;width:0;background:var(--good)}
+#heard{color:var(--dim);font-size:13px;text-align:center;margin-top:4px}
 #hint{color:var(--dim);font-size:14px;text-align:center;margin-top:8px}
 #capo{align-items:center} #capo span{min-width:90px;text-align:center} #capo button{width:44px}
 </style>
@@ -39,6 +41,8 @@ button[aria-pressed=true]{background:var(--ink);color:var(--dark);border-color:v
   <div id="status" aria-live="polite">Tap Start tuner, then pluck a string</div>
 </div>
 <button id="mic">Start tuner</button>
+<div id="level" aria-hidden="true"><div></div></div>
+<p id="heard">Version 2</p>
 <div id="strings" role="group" aria-label="Strings"></div>
 <p id="hint">Tap a string to hear its note</p>
 <div class="row"><button id="auto" aria-pressed="true">Auto-detect string</button></div>

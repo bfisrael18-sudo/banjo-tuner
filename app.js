@@ -3,7 +3,7 @@ const saved = JSON.parse(localStorage.getItem("banjo") || "{}");
 let tuning = TUNINGS[saved.tuning] ? saved.tuning : 0;
 let capo = saved.capo >= 0 && saved.capo <= 7 ? saved.capo : 0;
 let locked = null;           // string index held by the player, or null for auto
-let audio, stream, source, analyser, frame, starting = false;
+let audio, stream, source, analyser, frame, starting = false, started = 0, peak = 0;
 let tone, mutedUntil = 0, recent = [], lastHeard = 0, lastRun = 0;
 
 const midiOf = i => TUNINGS[tuning].midi[i] + capo;
@@ -68,6 +68,7 @@ function listen(now) {
   if (now < mutedUntil) return;
   const buf = new Float32Array(analyser.fftSize);
   analyser.getFloatTimeDomainData(buf);
+  meter(buf, now);
   const f = detectPitch(buf, audio.sampleRate);
   if (!f) { if (now - lastHeard > 1500 && recent.length) clearMeter(idleText()); return; }
   if (recent.length && (now - lastHeard > 500 || Math.abs(centsBetween(f, recent.at(-1))) > 80)) recent = [];
@@ -75,6 +76,18 @@ function listen(now) {
   recent = [...recent, f].slice(-5);
   const mid = [...recent].sort((a, b) => a - b)[recent.length >> 1];
   show(mid);
+}
+
+// Shows what reaches the app, to tell a silent mic from an unclear note
+function meter(buf, now) {
+  const rms = Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length);
+  const db = 20 * Math.log10(rms || 1e-6);          // about -80 (silence) to 0 (full)
+  peak = Math.max(peak, rms);
+  $("level").firstChild.style.width = Math.max(0, Math.min(100, (db + 70) * 2)) + "%";
+  const silent = now - started > 3000 && peak < 0.0002;
+  $("heard").textContent = silent
+    ? `Version 2 · No sound from the mic (audio ${audio.state}). Stop, then start again.`
+    : `Version 2 · Mic level ${Math.round(db)} dB`;
 }
 
 function show(f) {
@@ -94,6 +107,8 @@ function stop() {
   stream?.getTracks().forEach(t => t.stop());
   stream = null;
   $("mic").textContent = "Start tuner";
+  $("level").firstChild.style.width = "0";
+  $("heard").textContent = "Version 2";
   clearMeter(idleText());
 }
 
@@ -104,12 +119,16 @@ async function start() {
     session("play-and-record");
     const ctx = context();
     stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    await ctx.resume();   // the iPhone can pause audio while it asks for the mic
     source = ctx.createMediaStreamSource(stream);
     analyser = ctx.createAnalyser();
     analyser.fftSize = 4096;
     source.connect(analyser);
     $("mic").textContent = "Stop tuner";
     clearMeter("Pluck a string");
+    started = performance.now();
+    peak = 0;
+    mutedUntil = 0;
     frame = requestAnimationFrame(listen);
   } catch (e) {
     stop();
