@@ -41,7 +41,7 @@ function drawBanjo() {
   }).join("");
   const pegs = PEGS.map(([x, y], i) => {
     const left = x < 180, on = i === locked, tx = left ? x - 40 : x + 40;
-    return button(`String ${5 - i}, ${noteOf(midiOf(i))}. Play`, `peg:${i}`,
+    return button(`String ${5 - i}, ${noteOf(midiOf(i))}. ${i === locked ? "Chosen. Tap for auto" : "Choose and play"}`, `peg:${i}`,
       `<rect x="${left ? x - 66 : x - 16}" y="${y - 24}" width="82" height="48" fill="transparent"/>
        <ellipse cx="${x}" cy="${y}" rx="9" ry="17" fill="url(#pearl)" stroke="${on ? "#d8b36a" : "#5d625f"}" stroke-width="${on ? 3 : 1}"/>
        <text x="${tx}" y="${y + 8}" font-size="26" fill="${on ? "#e7c67f" : "#f1ead7"}" text-anchor="middle">${noteOf(midiOf(i))}</text>
@@ -69,7 +69,12 @@ function drawBanjo() {
 }
 function tap(el) {
   const [kind, value] = el.dataset.tap.split(":");
-  if (kind === "peg") { locked = +value; clearMeter(idleText()); draw(); play(targets()[locked]); }
+  if (kind === "peg") {
+    locked = locked === +value ? null : +value;
+    clearMeter(idleText()); draw();
+    if (locked !== null) play(targets()[locked]);
+    else { tone?.stop(); mutedUntil = 0; }
+  }
   else { tuning = (tuning + +value + TUNINGS.length) % TUNINGS.length; clearMeter(idleText()); draw(); }
 }
 
@@ -77,6 +82,7 @@ function draw() {
   localStorage.setItem("banjo", JSON.stringify({ tuning, capo }));
   drawBanjo();
   $("auto").setAttribute("aria-pressed", locked === null);
+  $("auto").textContent = locked === null ? "Auto" : `String ${5 - locked} chosen`;
   $("capoText").textContent = capo ? `Capo ${capo}` : "No capo";
   $("fifth").textContent = capo ? `Spike the 5th string at fret ${5 + capo}` : "";
 }
@@ -216,7 +222,7 @@ async function start() {
 
 $("banjo").onclick = e => { const el = e.target.closest("[data-tap]"); if (el) tap(el); };
 $("banjo").onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && e.target.dataset.tap) { e.preventDefault(); const label = e.target.getAttribute("aria-label"); tap(e.target); $("banjo").querySelector(`[aria-label="${label}"]`)?.focus(); } };
-$("auto").onclick = () => { locked = null; clearMeter(idleText()); draw(); };
+$("auto").onclick = () => { locked = null; tone?.stop(); mutedUntil = 0; clearMeter(idleText()); draw(); };
 $("down").onclick = () => { capo = Math.max(0, capo - 1); clearMeter(idleText()); draw(); };
 $("up").onclick = () => { capo = Math.min(7, capo + 1); clearMeter(idleText()); draw(); };
 $("mic").onclick = () => stream ? stop() : start();
