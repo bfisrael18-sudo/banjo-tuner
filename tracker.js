@@ -104,17 +104,31 @@ function overtones(mag, quiet, rate, i, targets, expect) {
 
 const middle = list => { const s = [...list].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
-// One figure from the last moments of a note: strong, steady overtones count most, strays are left out
-function combine(history) {
+// Can a lower string, ringing along, put one of its own overtones here? (The G's 3rd lands on the D's 2nd.)
+function shared(i, h, targets) {
+  return targets.some((t, j) => {
+    const m = Math.round(h * targets[i] / t);
+    return j !== i && t < targets[i] && m <= 6 && Math.abs(PT.centsBetween(h * targets[i], m * t)) < 35;
+  });
+}
+
+// One figure from the last moments of a note. A strong fundamental is the pitch; when it is faint,
+// the steady overtones that no other string can be producing decide instead.
+function combine(history, targets) {
   const parts = [];
   for (let h = 1; h <= 6; h++) {
     const seen = history.map(frame => frame.find(x => x.h === h)).filter(Boolean);
     if (!seen.length) continue;
     const value = middle(seen.map(x => x.cents)), wander = middle(seen.map(x => Math.abs(x.cents - value)));
     const share = seen.reduce((t, x) => t + x.share, 0) / history.length;
-    parts.push({ value, weight: Math.sqrt(share) * (seen.length / history.length) / (1 + (wander / 2.5) ** 2) });
+    let weight = Math.sqrt(share) * (seen.length / history.length) / (1 + (wander / 2.5) ** 2) / Math.sqrt(h);
+    if (h > 1 && shared(history.i, h, targets)) weight *= 0.2;
+    parts.push({ h, value, weight, share });
   }
   if (!parts.length) return null;
+  // the fundamental leads when it is loud and the overtones broadly back it up
+  const first = parts.find(p => p.h === 1), others = parts.filter(p => p.h > 1);
+  if (first) first.weight *= first.share < 0.5 ? first.share : !others.length || Math.abs(first.value - middle(others.map(p => p.value))) < 8 ? 2 : 0.2;
   parts.sort((a, b) => a.value - b.value);
   let seen = 0;
   const half = parts.reduce((t, p) => t + p.weight, 0) / 2, centre = parts.find(p => (seen += p.weight) >= half).value;
@@ -190,16 +204,16 @@ function createTracker() {
       fullest = Math.max(fullest, strength);
       if (history.length >= 8 && strength < 0.15 * fullest) return stale();
       history.push(frame);
-      if (history.length > 16) history.shift();
+      if (history.length > 30) history.shift();
       // a turning peg moves every overtone: forget the old pitch at once
-      turned = history.length > 3 && Math.abs(combine([frame]) - combine(history)) > 7 ? turned + 1 : 0;
+      turned = history.length > 3 && Math.abs(combine(Object.assign([frame], { i }), targets) - combine(history, targets)) > 7 ? turned + 1 : 0;
       if (turned >= 3) { history = Object.assign(history.slice(-3), { i }); turned = 0; }
-      const value = combine(history);
+      const value = combine(history, targets);
       if (Math.abs(value) < 140) good++;
       lastRead = now;
       // say nothing new until three looks in a row agree, so a bump or a scrape is not read as a note
       const first = shown !== i;
-      const looks = history.slice(-3).map(x => combine([x]));
+      const looks = history.slice(-3).map(x => combine(Object.assign([x], { i }), targets));
       if (history.length < 2 || (first && (history.length < 3 || Math.max(...looks) - Math.min(...looks) > 12))) return shown === null ? null : { i: shown, cents, live: false };
       // hold small flickers still, follow a turning peg at once
       cents = shown === i ? cents + (value - cents) * (Math.abs(value - cents) < 2 ? 0.3 : 0.7) : value;
