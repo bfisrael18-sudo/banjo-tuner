@@ -46,3 +46,4 @@ body.flat .peg{position:relative;margin:0}
   .peg{width:40px;height:40px;margin:-20px;font-size:19px} .peg small{font-size:9px}
   #tuner{height:31dvh} #fifth{min-height:0}
 }
+#tuner #foot.tip { fill: #ffd45a; font-weight: 700; }

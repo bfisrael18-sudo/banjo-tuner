@@ -53,11 +53,12 @@ function draw() {
   $("auto").textContent = locked === null ? "Auto" : `${ORD[locked]} chosen`;
   $("capoText").textContent = capo ? `Capo ${capo}` : "No capo";
   $("fifth").textContent = capo ? `Spike 5th string at fret ${5 + capo}` : "";
-  $("foot").textContent = `${TUNINGS[tuning].name.toUpperCase()} · 440`;
+  $("foot").textContent = footText();
   lightUp();
 }
 
 /* ---------- the round tuner ---------- */
+const footText = () => `${TUNINGS[tuning].name.toUpperCase()} · 440`;
 const point = (a, r) => [195 + r * Math.sin(a * Math.PI / 180), 190 - r * Math.cos(a * Math.PI / 180)];
 const SEGS = [];
 function buildTuner() {
@@ -100,6 +101,9 @@ function clearMeter(text) {
   target = shownCents = speed = 0;
   face(locked === null ? "–" : noteOf(midiOf(locked)), text);
   $("cents").textContent = "";
+  $("foot").textContent = footText();
+  trail = [];
+  $("foot").classList.remove("tip");
   $("tuner").classList.remove("in");
   $("flatArrow").classList.remove("on"); $("sharpArrow").classList.remove("on");
   lightUp();
@@ -156,6 +160,21 @@ function listen(now) {
   else if (shown !== null) clearMeter(idleText());
 }
 
+// one line of advice under the reading, only when it applies
+let trail = [];
+function tip(i, cents, live) {
+  const now = performance.now();
+  trail = trail.filter(r => r.i === i && now - r.at < 2000);
+  if (live) trail.push({ i, at: now, cents });
+  const v = trail.map(r => r.cents), range = v.length > 8 ? Math.max(...v) - Math.min(...v) : 0;
+  // swinging there and back, not moving one way as it does while a peg turns
+  let turns = 0, way = 0, edge = v[0];
+  for (const c of v) { const d = c - edge; if (Math.abs(d) > 1.5) { const w = Math.sign(d); if (way && w !== way) turns++; way = w; edge = c; } else if (way && Math.sign(d) === way) edge = c; }
+  if (range > 3 && turns >= 2) return "MUTE THE OTHER STRINGS";
+  if (cents > 4 && cents < 99) return "GO BELOW, THEN TUNE UP";
+  return footText();
+}
+
 function show({ i, cents, live }) {
   smooth = cents;
   shown = i;
@@ -166,6 +185,8 @@ function show({ i, cents, live }) {
   face(noteOf(midiOf(i)), `${ORD[i].toUpperCase()} · ${inTune ? "IN TUNE" : cents < 0 ? "TIGHTEN" : "LOOSEN"}`);
   const size = off < 20 ? off.toFixed(1) : Math.round(off);
   $("cents").textContent = off > 99 ? "FAR OFF" : `${size} CENTS ${off < 0.05 ? "" : cents < 0 ? "FLAT" : "SHARP"}`;
+  $("foot").textContent = tip(i, cents, live);
+  $("foot").classList.toggle("tip", $("foot").textContent !== footText());
   $("tuner").classList.toggle("in", inTune);
   $("tuner").classList.toggle("fading", !live);
   $("flatArrow").classList.toggle("on", !inTune && cents < 0);
@@ -187,7 +208,19 @@ function stop() {
   clearMeter(idleText());
 }
 
-const MIC = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
+const MIC = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, voiceIsolation: false } };
+// earbuds left connected would put their narrow-band mic in charge: use the phone's own instead
+async function openMic() {
+  const first = await navigator.mediaDevices.getUserMedia(MIC);
+  try {
+    if (!/airpods|bluetooth|hands-?free|buds/i.test(first.getAudioTracks()[0]?.label || "")) return first;
+    const own = (await navigator.mediaDevices.enumerateDevices()).find(d => d.kind === "audioinput" && /iphone|ipad|built.?in/i.test(d.label));
+    if (!own) return first;
+    const better = await navigator.mediaDevices.getUserMedia({ audio: { ...MIC.audio, deviceId: { exact: own.deviceId } } });
+    first.getTracks().forEach(t => t.stop());
+    return better;
+  } catch (e) { console.warn(e); return first; }
+}
 // a new audio engine every time: one left over from playing a tone can hear only silence on an iPhone
 function freshAudio() {
   tone?.stop();
@@ -210,7 +243,7 @@ async function revive(now) {
   try {
     if (retries === 2) {
       stream.getTracks().forEach(t => t.stop());
-      const next = await navigator.mediaDevices.getUserMedia(MIC);
+      const next = await openMic();
       if (!stream) next.getTracks().forEach(t => t.stop());   // stopped while we waited
       else stream = next;
     }
@@ -226,7 +259,7 @@ async function start() {
   try {
     session("play-and-record");
     const ctx = freshAudio();
-    stream = await navigator.mediaDevices.getUserMedia(MIC);
+    stream = await openMic();
     await ctx.resume();   // the iPhone can pause audio while it asks for the mic
     connect();
     $("tuner").setAttribute("aria-label", "Stop tuner");
@@ -304,7 +337,7 @@ new ResizeObserver(placeOnPoster).observe($("stage"));
 // without 3D the string buttons still work, in a plain row
 async function load3d() {
   try {
-    const { createBanjo } = await import("./scene.js?v=12");
+    const { createBanjo } = await import("./scene.js?v=13");
     banjo = createBanjo($("banjo"));
     banjo.onDraw((points, settled) => {
       place(points);
