@@ -13,7 +13,7 @@ const noteOf = m => NOTES[m % 12];
 const centsBetween = (f, target) => 1200 * Math.log2(f / target);
 
 // YIN pitch detection. Returns Hz, or null for quiet or unclear sound.
-function detectPitch(buf, rate, { min = 60, max = 1200, threshold = 0.15, gate = 0.0008 } = {}) {
+function detectPitch(buf, rate, { min = 60, max = 1200, threshold = 0.15, gate = 0.0015 } = {}) {
   let power = 0;
   for (const v of buf) power += v * v;
   if (Math.sqrt(power / buf.length) < gate) return null;
