@@ -337,7 +337,7 @@ new ResizeObserver(placeOnPoster).observe($("stage"));
 // without 3D the string buttons still work, in a plain row
 async function load3d() {
   try {
-    const { createBanjo } = await import("./scene.js?v=13");
+    const { createBanjo } = await import("./scene.js?v=14");
     banjo = createBanjo($("banjo"));
     banjo.onDraw((points, settled) => {
       place(points);

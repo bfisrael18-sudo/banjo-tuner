@@ -130,14 +130,14 @@ function combine(history, targets) {
     if (!seen.length) continue;
     const value = middle(seen.map(x => x.cents)), wander = middle(seen.map(x => Math.abs(x.cents - value)));
     const share = seen.reduce((t, x) => t + x.share, 0) / history.length;
-    let weight = Math.sqrt(share) * (seen.length / history.length) / (1 + (wander / 2.5) ** 2) / Math.sqrt(h);
+    let weight = Math.sqrt(share) * (seen.length / history.length) / (1 + (wander / 1.2) ** 2) / Math.sqrt(h);
     if (h > 1 && shared(history.i, h, targets)) weight *= 0.2;
     parts.push({ h, value, weight, share });
   }
   if (!parts.length) return null;
   // the fundamental leads when it is loud and the overtones broadly back it up
   const first = parts.find(p => p.h === 1), others = parts.filter(p => p.h > 1);
-  if (first) first.weight *= first.share < 0.5 ? first.share : !others.length || Math.abs(first.value - middle(others.map(p => p.value))) < 8 ? 2 : 0.2;
+  if (first) first.weight *= first.share < 0.5 ? first.share : !others.length || Math.abs(first.value - middle(others.map(p => p.value))) < 8 ? 2 : 1;
   parts.sort((a, b) => a.value - b.value);
   let seen = 0;
   const half = parts.reduce((t, p) => t + p.weight, 0) / 2, centre = parts.find(p => (seen += p.weight) >= half).value;
@@ -218,7 +218,7 @@ function createTracker() {
       if (history.length > 30) history.shift();
       // a turning peg moves every overtone: forget the old pitch at once
       turned = history.length > 3 && Math.abs(combine(Object.assign([frame], { i }), targets) - combine(history, targets)) > 7 ? turned + 1 : 0;
-      if (turned >= 3) { history = Object.assign(history.slice(-3), { i }); turned = 0; }
+      if (turned >= 6) { history = Object.assign(history.slice(-3), { i }); turned = 0; }
       const value = combine(history, targets);
       if (Math.abs(value) < 140) good++;
       lastRead = now;
