@@ -8,6 +8,7 @@ let audio, stream, source, analyser, frame, starting = false, started = 0, peak 
 let tone, mutedUntil = 0, recent = [], lastHeard = 0, lastRun = 0;
 let target = 0, shownCents = 0, speed = 0, inTune = false, shown = null, smooth = 0, hearing = false;
 let banjo = null, view = "pegs";
+let held = null, votes = [], others = 0, level = 0;   // the string this pluck belongs to
 
 const midiOf = i => TUNINGS[tuning].midi[i] + capo;
 const targets = () => [0,1,2,3,4].map(i => freqOf(midiOf(i)));
@@ -91,6 +92,7 @@ function face(note, status) {
 }
 function clearMeter(text) {
   recent = [];
+  held = null; votes = []; others = 0;
   shown = null;
   inTune = false;
   hearing = false;
@@ -142,19 +144,36 @@ function listen(now) {
   analyser.getFloatTimeDomainData(buf);
   for (const v of buf) peak = Math.max(peak, Math.abs(v));
   if (now - started > 4000 && peak < 0.0005) return clearMeter("NO SOUND · TAP TWICE");
-  const f = detectPitch(buf, audio.sampleRate);
+  // a jump in loudness is a new pluck, which may be a different string
+  const loud = Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length);
+  if (loud > 0.004 && loud > level * 1.5) { held = null; votes = []; others = 0; }
+  level = loud;
+  let f = detectPitch(buf, audio.sampleRate);
   if (!f) { if (now - lastHeard > 2500 && shown !== null) clearMeter(idleText()); return; }
+  const t = targets();
+  // stay on one string for the whole pluck; let go only if something clearly different keeps sounding
+  if (held !== null && locked === null) {
+    others = Math.abs(centsBetween(fold(f, t[held]), t[held])) > 150 ? others + 1 : 0;
+    if (others >= 6) { held = null; votes = []; recent = []; others = 0; }
+  }
+  const string = locked ?? held ?? whichString(buf, audio.sampleRate, f, t);
+  f = pitchNear(buf, audio.sampleRate, f, t[string]);
+  if (locked === null && held === null) {
+    votes.push(string);
+    if (votes.length >= 3) held = [...votes].sort((a, b) => votes.filter(v => v === b).length - votes.filter(v => v === a).length)[0];
+  }
   // wait for 3 readings that agree, so noise and the pluck itself do not move the needle
   if (recent.length && (now - lastHeard > 400 || Math.abs(centsBetween(f, recent.at(-1))) > 60)) recent = [];
   lastHeard = now;
   recent = [...recent, f].slice(-9);
-  if (recent.length < 3) return;
-  show([...recent].sort((a, b) => a - b)[recent.length >> 1]);
+  if (recent.length < 3 || (locked === null && held === null)) return;
+  show([...recent].sort((a, b) => a - b)[recent.length >> 1], locked ?? held);
 }
 
-function show(f) {
-  const t = targets(), i = locked ?? nearestString(f, t), raw = centsBetween(f, t[i]);
-  smooth = shown === i ? smooth + (raw - smooth) * 0.3 : raw;
+function show(f, i) {
+  const t = targets(), raw = centsBetween(f, t[i]);
+  // small changes are damped hard (ringing strings beat against each other); real peg turns come through quickly
+  smooth = shown === i ? smooth + (raw - smooth) * (Math.abs(raw - smooth) < 8 ? 0.12 : 0.3) : raw;
   shown = i;
   hearing = true;
   inTune = Math.abs(smooth) <= (inTune ? 7 : 5);   // stays green through a small wobble
@@ -238,27 +257,46 @@ addEventListener("pointerup", e => {
 });
 addEventListener("pointercancel", () => { drag = null; });
 
+// each string button sits beside its peg
+function place(points) {
+  const width = $("stage").clientWidth;
+  pegs.forEach((b, i) => {
+    const [x, y] = points[i], side = x < width / 2 ? -36 : 36;
+    b.style.left = `${Math.max(28, Math.min(width - 28, x + side))}px`;
+    b.style.top = `${y + [0, 7, -9, -9, 7][i]}px`;
+  });
+}
+// A still picture of the pegs shows at once while the 3D banjo is being built.
+// Where each peg is in it, as fractions of its height, from the middle:
+const POSTER = [[-0.1176, 0.8580], [-0.1286, 0.3496], [-0.1381, 0.2134], [0.1261, 0.2038], [0.1259, 0.3417]];
+let live = false;
+function placeOnPoster() {
+  const w = $("stage").clientWidth, h = $("stage").clientHeight;
+  if (live || !h) return;
+  place(POSTER.map(([x, y]) => [w / 2 + x * h, y * h]));
+  $("pegs").classList.add("ready");
+}
+new ResizeObserver(placeOnPoster).observe($("stage"));
+
 // without 3D the string buttons still work, in a plain row
 async function load3d() {
   try {
-    const { createBanjo } = await import("./scene.js?v=6");
+    const { createBanjo } = await import("./scene.js?v=7");
     banjo = createBanjo($("banjo"));
     banjo.onDraw((points, settled) => {
-      const width = $("stage").clientWidth;
-      pegs.forEach((b, i) => {
-        const [x, y] = points[i], side = x < width / 2 ? -36 : 36;
-        b.style.left = `${Math.max(28, Math.min(width - 28, x + side))}px`;
-        b.style.top = `${y + [0, 7, -9, -9, 7][i]}px`;
-      });
+      place(points);
       $("pegs").classList.toggle("ready", settled);
+      if (!live) { live = true; $("poster").remove(); $("loading").remove(); }
     });
     new ResizeObserver(() => banjo.resize($("stage").clientWidth, $("stage").clientHeight)).observe($("stage"));
     setView(view);
     lightUp();
-    $("loading").remove();
   } catch (e) {
     console.warn(e);
     document.body.classList.add("flat");
+    $("poster")?.remove();
+    live = true;
+    $("loading").hidden = false;
     $("loading").textContent = "The 3D banjo could not load. The tuner still works.";
   }
 }

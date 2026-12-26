@@ -9,15 +9,22 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Banjo Tuner</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="preload" href="art/poster.webp" as="image">
+<link rel="stylesheet" href="style.css?v=7">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/geometries/RoundedBoxGeometry.js":"./vendor/RoundedBoxGeometry.js","three/addons/environments/RoomEnvironment.js":"./vendor/RoomEnvironment.js"}}</script>
+<link rel="modulepreload" href="scene.js?v=7">
+<link rel="modulepreload" href="vendor/three.module.js">
+<link rel="modulepreload" href="vendor/three.core.js">
+<link rel="modulepreload" href="vendor/RoomEnvironment.js">
+<link rel="modulepreload" href="vendor/RoundedBoxGeometry.js">
 </head>
 <body data-view="pegs">
 <header><button id="prev" aria-label="Previous tuning">‹</button><button id="tuningName" aria-live="polite">Open G</button><button id="next" aria-label="Next tuning">›</button></header>
 <nav aria-label="Views"><button id="tab-pegs" aria-pressed="true">Pegs</button><button id="tab-full">Whole</button><button id="tab-spin">Spin</button></nav>
 <main id="stage">
+  <img id="poster" src="art/poster.webp" alt="" aria-hidden="true">
   <canvas id="banjo" aria-hidden="true"></canvas>
-  <p id="loading">Fetching your banjo…</p>
+  <p id="loading" hidden></p>
   <div id="pegs" role="group" aria-label="Strings"></div>
 </main>
 <div id="controls">
@@ -40,8 +47,8 @@
   <text class="small" x="78" y="272">♭ FLAT</text><text class="small" x="312" y="272">SHARP ♯</text>
   <text class="small" id="foot" x="195" y="286">OPEN G · 440</text>
 </svg>
-<p id="version">Version 6</p>
-<script src="pitch.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<p id="version">Version 7</p>
+<script src="pitch.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

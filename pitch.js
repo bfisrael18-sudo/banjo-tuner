@@ -46,10 +46,40 @@ function detectPitch(buf, rate, { min = 60, max = 1200, threshold = 0.15, clarit
   return null;
 }
 
+// How much of one frequency is in the sound
+function strength(buf, rate, f) {
+  let re = 0, im = 0;
+  const step = 2 * Math.PI * f / rate, win = 2 * Math.PI / (buf.length - 1);
+  for (let i = 0; i < buf.length; i++) { const v = buf[i] * (0.5 - 0.5 * Math.cos(win * i)); re += v * Math.cos(step * i); im += v * Math.sin(step * i); }
+  return Math.hypot(re, im);
+}
+
+// f moved by whole octaves to sit as close to the target as it can
+const fold = (f, target) => f * Math.pow(2, -Math.round(centsBetween(f, target) / 1200));
+
+// Which string is this? Strings an octave apart (the two Gs, the two Ds) ring along with each other.
+function whichString(buf, rate, f, targets) {
+  const i = nearestString(f, targets);
+  const j = targets.findIndex((t, n) => n !== i && Math.abs(Math.abs(centsBetween(t, targets[i])) - 1200) < 60);
+  if (j < 0) return i;
+  const [lo, hi] = targets[i] < targets[j] ? [i, j] : [j, i], base = fold(f, targets[lo]);
+  // only the lower string makes the 1st and 3rd multiples of the low note; the upper one cannot
+  const [a, b, c, d] = [1, 2, 3, 4].map(n => strength(buf, rate, n * base));
+  const even = Math.hypot(b, d);
+  return c > 0.07 * even || a > 0.35 * even ? lo : hi;
+}
+
+// The pitch of one known string, looking only near it so a ringing neighbor an octave away is not mistaken for it
+function pitchNear(buf, rate, f, target) {
+  const folded = fold(f, target);
+  if (Math.abs(centsBetween(folded, target)) > 150) return f;   // far out of tune: report what was heard
+  return detectPitch(buf, rate, { min: target * 0.8, max: target * 1.3 }) || folded;
+}
+
 // Index (0 = 5th string) of the target closest in pitch
 function nearestString(f, targets) {
   let best = 0;
   targets.forEach((t, i) => { if (Math.abs(centsBetween(f, t)) < Math.abs(centsBetween(f, targets[best]))) best = i; });
   return best;
 }
-if (typeof module !== "undefined") module.exports = { TUNINGS, freqOf, noteOf, centsBetween, detectPitch, nearestString };
+if (typeof module !== "undefined") module.exports = { TUNINGS, freqOf, noteOf, centsBetween, detectPitch, nearestString, whichString, pitchNear, fold };

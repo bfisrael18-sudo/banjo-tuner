@@ -31,7 +31,7 @@ const bronze = phys({ color: '#c8a362', metalness: 1, roughness: .35 });
 const skin = phys({ color: '#cbb78f', roughness: .85 });
 
 const loader = new THREE.TextureLoader();
-const headTex = await loader.loadAsync('art/peghead.jpg'), skinTex = await loader.loadAsync('art/skin.jpg'), starTex = await loader.loadAsync('art/star.png');
+const [headTex, skinTex, starTex] = await Promise.all(['art/peghead.jpg', 'art/skin.jpg', 'art/star.png'].map(u => loader.loadAsync(u)));
 for (const t of [headTex, skinTex, starTex]) { t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; }
 export function createBanjo(canvas) {
   const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
@@ -144,8 +144,10 @@ export function createBanjo(canvas) {
     const span = Math.max(v.height, v.width * h / w), dist = span / 2 / Math.tan(v.fov * Math.PI / 360);
     return { look: v.look, pos: v.look.clone().addScaledVector(dir, dist), fov: v.fov };
   };
+  let ready = false;
   const draw = now => {
     queued = false;
+    if (!ready) return;
     const g = goal();
     let k = 1;
     if (moving) { k = Math.min(1, (now - moving.from) / 450); const e = 1 - Math.pow(1 - k, 3); look.lerpVectors(moving.look, g.look, e); eye.lerpVectors(moving.pos, g.pos, e); if (k === 1) moving = null; else invalidate(); }
@@ -155,6 +157,8 @@ export function createBanjo(canvas) {
     onDraw(knobs.map(q => { const p = q.clone().project(cam); return [(p.x + 1) / 2 * w, (1 - p.y) / 2 * h]; }), !moving);
   };
   const invalidate = () => { if (!queued) { queued = true; requestAnimationFrame(draw); } };
+  // compile without freezing the page, then draw
+  r.compileAsync(scene, cam).catch(() => {}).then(() => { ready = true; invalidate(); });
   return {
     onDraw(fn) { onDraw = fn; invalidate(); },
     resize(nw, nh) { if (!nw || !nh) return; w = nw; h = nh; r.setSize(w, h, false); invalidate(); },
