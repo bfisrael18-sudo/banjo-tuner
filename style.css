@@ -1,23 +1,22 @@
-/* Bluegrass evening in the Appalachians: blue ridges, barnwood, parchment, quilt red */
-:root{--parch:#f3e6c4;--ink:#33210f;--red:#9c3b2e;--pine:#2f6b3f;--wood:#5a3720}
+/* Misty Appalachian ridges, old wood, aged ivory and brass */
+:root{--ivory:#e8dfc8;--ink:#221a12;--brass:#a8894f;--sage:#3f6045}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
-html{background:#1b2a1f}
-body{min-height:100vh;color:var(--parch);font:16px "American Typewriter",Rockwell,Georgia,serif;text-align:center;max-width:480px;margin:auto;padding:env(safe-area-inset-top) 14px calc(env(safe-area-inset-bottom) + 14px);touch-action:manipulation;
-  background:url("ridges.svg") bottom/100% 62% no-repeat,linear-gradient(#1f3347,#5d7d92 45%,#d9a86c)}
-#quilt{height:14px;margin:8px -14px 0;background:repeating-linear-gradient(45deg,var(--red) 0 7px,var(--parch) 7px 14px,#2c4a68 14px 21px,var(--parch) 21px 28px)}
-h1{font-size:24px;margin:8px 0 2px;text-shadow:0 2px 0 #0006}
+html{background:#10161a}
+body{min-height:100vh;color:var(--ivory);font:16px "Iowan Old Style",Baskerville,Georgia,serif;text-align:center;max-width:480px;margin:auto;padding:calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 14px);touch-action:manipulation;
+  background:url("ridges.svg") bottom/100% 68% no-repeat,linear-gradient(#1a2329,#55646a 46%,#8d8f88)}
+h1{font-size:14px;font-weight:400;letter-spacing:.32em;text-transform:uppercase;padding:4px 0 8px;border-bottom:1px solid #a8894f66}
 #banjo{display:block;width:100%;max-height:40vh;min-height:270px}
 #banjo [role=button]{cursor:pointer;outline-offset:2px}
-#meter{background:var(--parch);color:var(--ink);border:5px solid var(--wood);border-radius:18px;padding:4px 8px 8px}
+#meter{background:radial-gradient(120% 100% at 50% 0,#f1ead7,#d9ceb0);color:var(--ink);border:1px solid var(--brass);border-radius:8px;box-shadow:0 0 0 4px #1d1712,0 0 0 5px var(--brass),0 8px 20px #0007;margin:5px;padding:4px 8px 8px}
 #dial{display:block;width:100%;max-height:22vh}
-#reading{display:flex;gap:12px;align-items:center;justify-content:center;min-height:52px}
-#note{font-size:44px;font-weight:700;min-width:64px}
-#status{text-align:left;font-size:15px}
-.in #note,.in #status{color:var(--pine);font-weight:700}
-button{font:inherit;color:var(--parch);background:var(--wood);border:2px solid #d9b77a;border-radius:10px;min-height:44px;min-width:44px;padding:0 12px}
-#mic{width:100%;margin-top:10px;background:var(--red);font-size:18px}
-.row{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:10px}
-#capoText{min-width:78px;text-shadow:0 1px 3px #000}
-#auto[aria-pressed=true]{background:var(--parch);color:var(--ink)}
-#fifth{margin-top:8px;min-height:20px;text-shadow:0 1px 3px #000}
-#version{font-size:12px;opacity:.7}
+#reading{display:flex;gap:14px;align-items:center;justify-content:center;min-height:50px;border-top:1px solid #221a1226}
+#note{font-size:40px;min-width:52px}
+#status{text-align:left;font-size:15px;font-style:italic}
+.in #note,.in #status{color:var(--sage);font-weight:700}
+button{font:inherit;color:var(--ivory);background:#1d1712d9;border:1px solid var(--brass);border-radius:6px;min-height:44px;min-width:44px;padding:0 12px}
+#mic{width:100%;margin-top:10px;font-size:14px;letter-spacing:.2em;text-transform:uppercase}
+.row{display:flex;gap:8px;align-items:center;justify-content:center;margin-top:8px}
+#capoText{min-width:78px}
+#auto[aria-pressed=true]{background:var(--ivory);color:var(--ink)}
+#fifth{margin-top:8px;min-height:20px;font-style:italic}
+#version{font-size:11px;opacity:.55}

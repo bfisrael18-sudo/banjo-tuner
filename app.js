@@ -11,41 +11,60 @@ const midiOf = i => TUNINGS[tuning].midi[i] + capo;
 const targets = () => [0,1,2,3,4].map(i => freqOf(midiOf(i)));
 
 /* ---------- The banjo: pegs play strings, the head changes tuning ---------- */
-const PEGS = [[92,176],[78,104],[78,40],[282,40],[282,104]];   // strings 5, 4, 3, 2, 1
-const NUTS = [[165,176],[164,138],[172,138],[188,138],[196,138]];
+const PEGS = [[112,188],[106,108],[106,50],[254,50],[254,108]];   // tuner buttons for strings 5, 4, 3, 2, 1
 function button(label, onTap, inner, id) {
   return `<g role="button" tabindex="0" aria-label="${label}" data-tap="${onTap}" ${id ? `id="${id}"` : ""}>${inner}</g>`;
 }
+const grad = (id, stops, attrs = 'x1="0" y1="0" x2="1" y2="1"') =>
+  `<linearGradient id="${id}" ${attrs}>${stops.map(([o, c]) => `<stop offset="${o}" stop-color="${c}"/>`).join("")}</linearGradient>`;
+const DEFS = `<defs>
+  ${grad("wood", [[0, "#2a160c"], [.35, "#5b3319"], [.55, "#3d2010"], [.8, "#633a1d"], [1, "#2a160c"]], 'x1="0" y1="0" x2="1" y2=".15"')}
+  ${grad("ebony", [[0, "#0d0a08"], [.5, "#2a211b"], [1, "#0d0a08"]], 'x1="0" y1="0" x2="1" y2="0"')}
+  ${grad("nickel", [[0, "#f4f4f0"], [.3, "#8d918f"], [.5, "#e6e7e3"], [.75, "#6d7270"], [1, "#c9ccc8"]])}
+  ${grad("pearl", [[0, "#fbf8ef"], [.4, "#d8dcd6"], [.65, "#efe6e2"], [1, "#b9bfb8"]])}
+  <radialGradient id="skin" cx=".45" cy=".35" r=".75"><stop offset="0" stop-color="#f3eddc"/><stop offset=".8" stop-color="#ded3b8"/><stop offset="1" stop-color="#c2b494"/></radialGradient>
+</defs>`;
 function drawBanjo() {
   const u = TUNINGS[tuning];
-  const hooks = Array.from({ length: 24 }, (_, i) => {
-    const a = i * Math.PI / 12;
-    return `<circle cx="${180 + 101 * Math.cos(a)}" cy="${304 + 101 * Math.sin(a)}" r="4" fill="#d7d9da"/>`;
+  const hooks = Array.from({ length: 24 }, (_, i) => `<g transform="rotate(${i * 15 + 7.5} 180 318)">
+    <rect x="178" y="209" width="4" height="17" rx="1" fill="url(#nickel)"/><circle cx="180" cy="209" r="3.2" fill="url(#nickel)" stroke="#3c403f" stroke-width=".6"/></g>`).join("");
+  const stringX = i => (i === 0 ? 167 : 180 + (i - 2.5) * 8);
+  const posts = PEGS.map(([x, y], i) => {
+    const end = i === 0 ? 167 : x < 180 ? 164 : 196, side = x < 180 ? 1 : -1;
+    return `<rect x="${Math.min(x, end)}" y="${y - 2.5}" width="${Math.abs(end - x)}" height="5" fill="url(#nickel)"/>
+      <rect x="${x + side * 7 - 3}" y="${y - 5}" width="6" height="10" rx="1.5" fill="url(#nickel)"/>
+      <circle cx="${end}" cy="${y}" r="4" fill="url(#nickel)" stroke="#2b2d2c" stroke-width=".8"/>`;
   }).join("");
-  const posts = PEGS.map(([x, y], i) => `<path d="M${x} ${y}L${NUTS[i][0]} ${y}" stroke="#c9cbcc" stroke-width="7"/>`).join("");
-  const strings = NUTS.map(([x, y], i) => `<path fill="none" d="M${x} ${i === 0 ? y : PEGS[i][1]}L${x} ${y}L${i === 0 ? 165 : 180 + (i - 2.5) * 11} 340" stroke="#fdf6e3" stroke-width="${i === 1 ? 2 : 1.2}"/>`).join("");
-  const pegs = PEGS.map(([x, y], i) => button(`String ${5 - i}, ${noteOf(midiOf(i))}. Play`, `peg:${i}`,
-    `<circle cx="${x}" cy="${y}" r="27" fill="${i === locked ? "#9c3b2e" : "#f3e6c4"}" stroke="#d9b77a" stroke-width="4"/>
-     <text x="${x}" y="${y + 6}" font-size="21" font-weight="700" fill="${i === locked ? "#f3e6c4" : "#33210f"}" text-anchor="middle">${noteOf(midiOf(i))}</text>
-     <text x="${x}" y="${y + 19}" font-size="10" fill="${i === locked ? "#f3e6c4" : "#33210f"}" text-anchor="middle">${5 - i}</text>`, `peg${i}`)).join("");
-  const dots = TUNINGS.map((_, i) => `<circle cx="${180 + (i - 2) * 14}" cy="327" r="4" fill="${i === tuning ? "#9c3b2e" : "#c4ae84"}"/>`).join("");
-  const arrow = (x, by, label, mark) => button(label, `step:${by}`,
-    `<circle cx="${x}" cy="292" r="25" fill="#5a3720" stroke="#d9b77a" stroke-width="3"/><text x="${x}" y="302" font-size="32" fill="#f3e6c4" text-anchor="middle">${mark}</text>`);
-  $("banjo").innerHTML = `
-    <path d="M125 8Q180 -6 235 8Q222 45 232 80Q238 120 212 150H148Q122 120 128 80Q138 45 125 8Z" fill="#2a1a10" stroke="#d9b77a" stroke-width="2"/>
-    <path d="M180 20l9 14-9 14-9-14z" fill="#e8f0ee"/>
-    <rect x="156" y="142" width="48" height="100" fill="#8a5a32"/>
-    ${[170, 196, 222].map(y => `<path d="M156 ${y}h48" stroke="#d7d9da" stroke-width="3"/>`).join("")}
-    <rect x="156" y="136" width="48" height="6" fill="#f3e6c4"/>
+  const strings = PEGS.map(([, y], i) => {
+    const post = i === 0 ? 167 : i < 3 ? 164 : 196, nut = i === 0 ? "" : `L${stringX(i)} 137`;
+    return `<path fill="none" d="M${post} ${y}${nut}L${stringX(i)} 344" stroke="${i === 1 ? "#cdb98a" : "#d9dcd8"}" stroke-width="${[.7, 1.5, 1.1, .8, .7][i]}"/>`;
+  }).join("");
+  const pegs = PEGS.map(([x, y], i) => {
+    const left = x < 180, on = i === locked, tx = left ? x - 40 : x + 40;
+    return button(`String ${5 - i}, ${noteOf(midiOf(i))}. Play`, `peg:${i}`,
+      `<rect x="${left ? x - 66 : x - 16}" y="${y - 24}" width="82" height="48" fill="transparent"/>
+       <ellipse cx="${x}" cy="${y}" rx="9" ry="17" fill="url(#pearl)" stroke="${on ? "#d8b36a" : "#5d625f"}" stroke-width="${on ? 3 : 1}"/>
+       <text x="${tx}" y="${y + 8}" font-size="26" fill="${on ? "#e7c67f" : "#f1ead7"}" text-anchor="middle">${noteOf(midiOf(i))}</text>
+       <text x="${tx}" y="${y + 20}" font-size="9" letter-spacing="1" fill="#f1ead7" opacity=".6" text-anchor="middle">${["5TH", "4TH", "3RD", "2ND", "1ST"][i]}</text>`, `peg${i}`);
+  }).join("");
+  const dots = TUNINGS.map((_, i) => `<circle cx="${180 + (i - 2) * 9}" cy="330" r="2" fill="#4a3b28" opacity="${i === tuning ? 1 : .28}"/>`).join("");
+  const arrow = (x, by, label, d) => button(label, `step:${by}`,
+    `<rect x="${x - 24}" y="270" width="48" height="60" fill="transparent"/><path d="${d}" fill="none" stroke="#f1ead7" stroke-width="1.5"/>`);
+  $("banjo").innerHTML = `${DEFS}
+    <path d="M148 14C160 20 170 6 180 3C190 6 200 20 212 14C208 34 200 46 202 66C204 90 214 104 208 122C204 134 198 136 196 146H164C162 136 156 134 152 122C146 104 156 90 158 66C160 46 152 34 148 14Z" fill="url(#wood)" stroke="#e8dfc8" stroke-width="1"/>
+    <path d="M180 18l4 9-4 9-4-9zM180 72c9 6 9 14 0 20-9 6-9 14 0 20M180 46l3 5-3 5-3-5z" fill="url(#pearl)" stroke="url(#pearl)" stroke-width="1.2"/>
+    <path d="M165 140h30l3 90h-36z" fill="url(#ebony)" stroke="#e8dfc8" stroke-width="1"/>
+    ${[158, 176, 193, 209].map(y => `<path d="M164 ${y}h32" stroke="#b9bdb9" stroke-width="1.6"/><path d="M164 ${y + 1.2}h32" stroke="#000" stroke-width=".6" opacity=".5"/>`).join("")}
+    ${[167, 201].map(y => `<circle cx="180" cy="${y}" r="3" fill="url(#pearl)"/>`).join("")}
+    <rect x="164" y="136" width="32" height="4" fill="#efe8d6"/>
     ${posts}
-    ${button(`Tuning ${u.name}. Next tuning`, "step:1", `<circle cx="180" cy="304" r="105" fill="#8a5a32"/><circle cx="180" cy="304" r="93" fill="#f7eed5" stroke="#b9bcbd" stroke-width="6"/>${hooks}`, "head")}
+    ${button(`Tuning ${u.name}. Next tuning`, "step:1", `<circle cx="180" cy="318" r="113" fill="url(#wood)"/><circle cx="180" cy="318" r="102" fill="url(#nickel)"/><circle cx="180" cy="318" r="94" fill="url(#skin)" stroke="#5d625f"/>${hooks}`, "head")}
     <g pointer-events="none">${strings}
-      <rect x="112" y="248" width="136" height="36" rx="8" fill="#f7eed5"/>
-      <text x="180" y="274" font-size="${u.name.length > 8 ? 22 : 26}" font-weight="700" fill="#33210f" text-anchor="middle" id="tuningName">${u.name}</text>
-      <rect x="128" y="290" width="104" height="22" rx="6" fill="#f7eed5"/>
-      <text x="180" y="306" font-size="13" fill="#6b5232" text-anchor="middle">tap to change</text>
+      <rect x="112" y="252" width="136" height="34" fill="url(#skin)" opacity=".94"/>
+      <text x="180" y="277" font-size="${u.name.length > 8 ? 23 : 27}" font-style="italic" fill="#2b2016" text-anchor="middle" id="tuningName">${u.name}</text>
+      <path d="M152 310q28-7 56 0l-3 7h-50z" fill="#8a5c33" stroke="#3d2010" stroke-width=".7"/>
       ${dots}</g>
-    ${arrow(48, -1, "Previous tuning", "‹")}${arrow(312, 1, "Next tuning", "›")}
+    ${arrow(36, -1, "Previous tuning", "M42 288l-11 12 11 12")}${arrow(324, 1, "Next tuning", "M318 288l11 12-11 12")}
     ${pegs}`;
 }
 function tap(el) {
@@ -65,16 +84,17 @@ function draw() {
 /* ---------- The dial ---------- */
 const point = (deg, r) => [180 + r * Math.sin(deg * Math.PI / 180), 168 - r * Math.cos(deg * Math.PI / 180)];
 function drawDial() {
-  const ticks = Array.from({ length: 21 }, (_, i) => {
-    const d = -50 + i * 5, [x1, y1] = point(d, 142), [x2, y2] = point(d, d % 25 === 0 ? 124 : 133);
-    return `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#33210f" stroke-width="${d % 25 === 0 ? 3 : 1.5}"/>`;
+  const ticks = Array.from({ length: 41 }, (_, i) => {
+    const d = -50 + i * 2.5, major = i % 10 === 0, [x1, y1] = point(d, 142), [x2, y2] = point(d, major ? 128 : i % 2 ? 138 : 134);
+    return `<path d="M${x1} ${y1}L${x2} ${y2}" stroke="#221a12" stroke-width="${major ? 1.6 : .7}"/>`;
   }).join("");
-  const [a, b] = point(-6, 150), [c, d] = point(6, 150);
-  $("dial").innerHTML = `${ticks}
-    <path d="M${a} ${b}A150 150 0 0 1 ${c} ${d}" fill="none" stroke="#2f6b3f" stroke-width="9"/>
-    <text x="40" y="160" font-size="17" fill="#9c3b2e">♭ flat</text><text x="320" y="160" font-size="17" fill="#9c3b2e" text-anchor="end">sharp ♯</text>
-    <g id="needle"><path d="M177 168L180 36L183 168Z" fill="#9c3b2e"/></g>
-    <circle cx="180" cy="168" r="11" fill="#5a3720" stroke="#d9b77a" stroke-width="3"/>`;
+  const labels = [-50, -25, 0, 25, 50].map(d => { const [x, y] = point(d, 156); return `<text x="${x}" y="${y + 3}" font-size="11" fill="#221a12" text-anchor="middle">${d > 0 ? "+" + d : d}</text>`; }).join("");
+  const arc = (from, to, r, color, width) => { const [a, b] = point(from, r), [c, d] = point(to, r); return `<path d="M${a} ${b}A${r} ${r} 0 0 1 ${c} ${d}" fill="none" stroke="${color}" stroke-width="${width}"/>`; };
+  $("dial").innerHTML = `${arc(-50, 50, 142, "#221a12", .8)}${arc(-6, 6, 122, "#3f6045", 5)}${ticks}${labels}
+    <text x="62" y="152" font-size="12" letter-spacing="2" fill="#7a3428">FLAT</text><text x="298" y="152" font-size="12" letter-spacing="2" fill="#7a3428" text-anchor="end">SHARP</text>
+    <text x="180" y="104" font-size="10" letter-spacing="3" fill="#221a12" opacity=".55" text-anchor="middle">CENTS</text>
+    <g id="needle"><path d="M178.6 168L179.6 30h.8l1 138z" fill="#17110c"/></g>
+    <path d="M160 180a20 20 0 0 1 40 0z" fill="#1d1712"/><circle cx="180" cy="170" r="4" fill="#a8894f"/>`;
 }
 // A weighted needle: it swings toward the reading and settles, like an analog tuner
 function swing(now) {
