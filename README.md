@@ -13,4 +13,4 @@ Open the GitHub Pages address in Safari, then tap Share → Add to Home Screen.
 
 ## Code
 
-`pitch.js` is the pitch detection, `app.js` the tuner and controls, `scene.js` the 3D banjo (three.js, MIT licence, in `vendor/`). When changing code, raise the `?v=` number in `index.html`, `app.js` and `sw.js` so phones load the new files together.
+`tracker.js` picks the string and measures its pitch (helped by `pitch.js`), `app.js` the tuner and controls, `scene.js` the 3D banjo (three.js, MIT licence, in `vendor/`). When changing code, raise the `?v=` number in `index.html`, `app.js` and `sw.js` so phones load the new files together.

@@ -4,12 +4,14 @@ try { saved = JSON.parse(localStorage.getItem("banjo") || "{}") || {}; } catch {
 let tuning = TUNINGS[saved.tuning] ? saved.tuning : 0;
 let capo = saved.capo >= 0 && saved.capo <= 7 ? saved.capo : 0;
 let locked = null;            // string index held by the player, or null for auto
-let audio, stream, source, analyser, frame, starting = false, started = 0, peak = 0;
-let tone, mutedUntil = 0, recent = [], lastHeard = 0, lastRun = 0;
+let audio, stream, source, analyser, frame, starting = false;
+let tone, mutedUntil = 0, lastRun = 0, wake = null;
+const tracker = createTracker();
 let target = 0, shownCents = 0, speed = 0, inTune = false, shown = null, smooth = 0, hearing = false;
+// the cents each light stands for: fine near the middle, coarse far out
+const STEPS = [0, 1, 3, 5, 8, 12, 17, 23, 30, 40, 50];
 let banjo = null, view = "pegs";
 let lastSignal = 0, retries = 0, reviving = false;   // for a mic that goes silent
-let held = null, votes = [], others = 0, level = 0;   // the string this pluck belongs to
 
 const midiOf = i => TUNINGS[tuning].midi[i] + capo;
 const targets = () => [0,1,2,3,4].map(i => freqOf(midiOf(i)));
@@ -22,7 +24,7 @@ const pegs = ORD.map((ord, i) => {
   b.className = "peg"; b.id = `peg${i}`; b.innerHTML = `<b></b><small>${ord}</small><i></i>`;
   b.onclick = () => {
     locked = locked === i ? null : i;
-    clearMeter(idleText()); draw();
+    retrack(); draw();
     if (locked !== null) play(targets()[i]); else { tone?.stop(); mutedUntil = 0; }
   };
   $("pegs").append(b);
@@ -72,14 +74,14 @@ let lastLit = "";
 function swing(now) {
   const dt = Math.min(0.05, (now - (swing.last || now)) / 1000);
   swing.last = now;
-  speed += ((target - shownCents) * 60 - speed * 13) * dt;
+  speed += ((target - shownCents) * 220 - speed * 28) * dt;
   shownCents += speed * dt;
-  const at = hearing ? Math.round(Math.max(-50, Math.min(50, shownCents)) / 5) : null;
+  const at = hearing ? Math.sign(shownCents) * STEPS.findLastIndex(c => Math.abs(shownCents) >= c) : null;
   const key = `${at}|${inTune}`;
   if (key !== lastLit) {
     lastLit = key;
     SEGS.forEach((p, n) => {
-      const i = n - 10, color = Math.abs(i) <= 1 ? "#39ff7a" : Math.abs(i) <= 5 ? "#ffd83a" : "#ff5238";
+      const i = n - 10, color = inTune ? "#39ff7a" : Math.abs(i) <= 5 ? "#ffd83a" : "#ff5238";
       const lit = at !== null && (inTune ? Math.abs(i) <= 1 : i === at || (at < 0 ? i < 0 && i > at : i > 0 && i < at));
       p.setAttribute("fill", lit ? color : "#ffffff14");
       p.classList.toggle("lit", lit);
@@ -92,8 +94,6 @@ function face(note, status) {
   $("status").textContent = status;
 }
 function clearMeter(text) {
-  recent = [];
-  held = null; votes = []; others = 0;
   shown = null;
   inTune = false;
   hearing = false;
@@ -105,6 +105,7 @@ function clearMeter(text) {
   lightUp();
 }
 const idleText = () => stream ? "PLUCK A STRING" : "TAP TO LISTEN";
+function retrack() { tracker.reset(); clearMeter(idleText()); }
 
 function context() {
   audio ||= new (window.AudioContext || window.webkitAudioContext)();
@@ -138,66 +139,50 @@ function play(freq) {
 
 function listen(now) {
   frame = requestAnimationFrame(listen);
-  if (now - lastRun < 60) return;
+  if (now - lastRun < tracker.step) return;
   lastRun = now;
   if (audio.state !== "running") audio.resume();   // a call or an alert can pause it
-  if (now < mutedUntil) { lastSignal = now; return; }
+  if (now < mutedUntil) { lastSignal = now; tracker.reset(); return; }
   if (reviving) return;
   const buf = new Float32Array(analyser.fftSize);
   analyser.getFloatTimeDomainData(buf);
   // a working mic always carries a little room noise; dead silence means the iPhone has lost it
-  peak = 0;
+  let peak = 0;
   for (const v of buf) peak = Math.max(peak, Math.abs(v));
-  if (peak > 0.00005) { lastSignal = now; if (retries) { retries = 0; clearMeter(idleText()); } }
+  if (peak > 0.00005) { lastSignal = now; if (retries) { retries = 0; retrack(); } }
   else if (now - lastSignal > 1500) return revive(now);
-  // a jump in loudness is a new pluck, which may be a different string
-  const loud = Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length);
-  if (loud > 0.004 && loud > level * 1.5) { held = null; votes = []; others = 0; }
-  level = loud;
-  let f = detectPitch(buf, audio.sampleRate);
-  if (!f) { if (now - lastHeard > 2500 && shown !== null) clearMeter(idleText()); return; }
-  const t = targets();
-  // stay on one string for the whole pluck; let go only if something clearly different keeps sounding
-  if (held !== null && locked === null) {
-    others = Math.abs(centsBetween(fold(f, t[held]), t[held])) > 150 ? others + 1 : 0;
-    if (others >= 6) { held = null; votes = []; recent = []; others = 0; }
-  }
-  const string = locked ?? held ?? whichString(buf, audio.sampleRate, f, t);
-  f = pitchNear(buf, audio.sampleRate, f, t[string]);
-  if (locked === null && held === null) {
-    votes.push(string);
-    if (votes.length >= 3) held = [...votes].sort((a, b) => votes.filter(v => v === b).length - votes.filter(v => v === a).length)[0];
-  }
-  // wait for 3 readings that agree, so noise and the pluck itself do not move the needle
-  if (recent.length && (now - lastHeard > 400 || Math.abs(centsBetween(f, recent.at(-1))) > 60)) recent = [];
-  lastHeard = now;
-  recent = [...recent, f].slice(-9);
-  if (recent.length < 3 || (locked === null && held === null)) return;
-  show([...recent].sort((a, b) => a - b)[recent.length >> 1], locked ?? held);
+  const reading = tracker.push(buf, audio.sampleRate, now, targets(), locked);
+  if (reading) show(reading);
+  else if (shown !== null) clearMeter(idleText());
 }
 
-function show(f, i) {
-  const t = targets(), raw = centsBetween(f, t[i]);
-  // small changes are damped hard (ringing strings beat against each other); real peg turns come through quickly
-  smooth = shown === i ? smooth + (raw - smooth) * (Math.abs(raw - smooth) < 8 ? 0.12 : 0.3) : raw;
+function show({ i, cents, live }) {
+  smooth = cents;
   shown = i;
   hearing = true;
-  inTune = Math.abs(smooth) <= (inTune ? 7 : 5);   // stays green through a small wobble
-  target = Math.max(-50, Math.min(50, smooth));
-  const far = Math.abs(smooth) > 99;
-  face(noteOf(midiOf(i)), `${ORD[i].toUpperCase()} · ${inTune ? "IN TUNE" : smooth < 0 ? "TIGHTEN" : "LOOSEN"}`);
-  $("cents").textContent = inTune ? "" : far ? "FAR OFF" : `${Math.round(Math.abs(smooth))} CENTS ${smooth < 0 ? "FLAT" : "SHARP"}`;
+  const off = Math.abs(cents);
+  inTune = off <= (inTune ? 3 : 2);
+  target = Math.max(-50, Math.min(50, cents));
+  face(noteOf(midiOf(i)), `${ORD[i].toUpperCase()} · ${inTune ? "IN TUNE" : cents < 0 ? "TIGHTEN" : "LOOSEN"}`);
+  const size = off < 20 ? off.toFixed(1) : Math.round(off);
+  $("cents").textContent = off > 99 ? "FAR OFF" : `${size} CENTS ${off < 0.05 ? "" : cents < 0 ? "FLAT" : "SHARP"}`;
   $("tuner").classList.toggle("in", inTune);
-  $("flatArrow").classList.toggle("on", !inTune && smooth < 0);
-  $("sharpArrow").classList.toggle("on", !inTune && smooth > 0);
+  $("tuner").classList.toggle("fading", !live);
+  $("flatArrow").classList.toggle("on", !inTune && cents < 0);
+  $("sharpArrow").classList.toggle("on", !inTune && cents > 0);
   lightUp();
 }
+// keep the screen on while listening
+const stayAwake = () => navigator.wakeLock?.request("screen").then(lock => { wake = lock; if (!stream) lock.release(); }).catch(() => {});
 
 function stop() {
   cancelAnimationFrame(frame);
   source?.disconnect();
   stream?.getTracks().forEach(t => t.stop());
   stream = null;
+  wake?.release().catch(() => {});
+  wake = null;
+  tracker.reset();
   $("tuner").setAttribute("aria-label", "Start tuner");
   clearMeter(idleText());
 }
@@ -214,7 +199,7 @@ function connect() {
   source?.disconnect();
   source = audio.createMediaStreamSource(stream);
   analyser = audio.createAnalyser();
-  analyser.fftSize = 4096;
+  analyser.fftSize = tracker.size;
   source.connect(analyser);
 }
 // silent mic: rebuild the audio engine, then ask for the mic again, then tell the player
@@ -245,8 +230,10 @@ async function start() {
     await ctx.resume();   // the iPhone can pause audio while it asks for the mic
     connect();
     $("tuner").setAttribute("aria-label", "Stop tuner");
+    tracker.reset();
     clearMeter("PLUCK A STRING");
-    started = lastSignal = performance.now();
+    stayAwake();
+    lastSignal = performance.now();
     retries = 0;
     mutedUntil = 0;
     frame = requestAnimationFrame(listen);
@@ -258,13 +245,13 @@ async function start() {
 }
 
 /* ---------- controls ---------- */
-const retune = by => { tuning = (tuning + by + TUNINGS.length) % TUNINGS.length; clearMeter(idleText()); draw(); };
+const retune = by => { tuning = (tuning + by + TUNINGS.length) % TUNINGS.length; retrack(); draw(); };
 $("prev").onclick = () => retune(-1);
 $("next").onclick = () => retune(1);
 $("tuningName").onclick = () => retune(1);
-$("auto").onclick = () => { locked = null; tone?.stop(); mutedUntil = 0; clearMeter(idleText()); draw(); };
-$("down").onclick = () => { capo = Math.max(0, capo - 1); clearMeter(idleText()); draw(); };
-$("up").onclick = () => { capo = Math.min(7, capo + 1); clearMeter(idleText()); draw(); };
+$("auto").onclick = () => { locked = null; tone?.stop(); mutedUntil = 0; retrack(); draw(); };
+$("down").onclick = () => { capo = Math.max(0, capo - 1); retrack(); draw(); };
+$("up").onclick = () => { capo = Math.min(7, capo + 1); retrack(); draw(); };
 $("tuner").onclick = () => stream ? stop() : start();
 $("tuner").onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("tuner").onclick(); } };
 

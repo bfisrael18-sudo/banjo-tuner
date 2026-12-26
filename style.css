@@ -33,11 +33,13 @@ body.flat .peg{position:relative;margin:0}
 #tuner text{fill:#fff;pointer-events:none}
 #note{font-weight:700}
 #status{letter-spacing:2px;fill:#cfe0ff}
-#cents,#tuner .small{fill:#9fb4dd!important;font-size:13px;letter-spacing:1px}
+#tuner .small{fill:#9fb4dd!important;font-size:12px;letter-spacing:1px}
+#cents{font-size:23px;font-weight:700;letter-spacing:1px;font-variant-numeric:tabular-nums}
+#tuner.fading #note,#tuner.fading #cents{opacity:.55}
 #lcd{fill:url(#blue)} #tuner.in #lcd{fill:url(#green)}
 #segs .lit{filter:drop-shadow(0 0 4px currentColor)}
 #flatArrow,#sharpArrow{fill:#ffffff1c} #flatArrow.on,#sharpArrow.on{fill:#ff5238}
-#version{position:absolute;right:6px;bottom:calc(env(safe-area-inset-bottom) + 14px);right:22px;font-size:11px;opacity:.75;pointer-events:none}
+#version{position:absolute;top:calc(env(safe-area-inset-top) + 26px);right:22px;font-size:11px;opacity:.75;pointer-events:none}
 /* short screens: smaller string buttons and tuner so nothing collides */
 @media (max-height:600px){
   header button{min-height:40px} #tuningName{font-size:23px}

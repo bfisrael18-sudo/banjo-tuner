@@ -1,6 +1,6 @@
 // Fresh copy when online, saved copy when offline
-const CACHE = "banjo-v8";
-const FILES = ["./", "index.html", "style.css?v=8", "app.js?v=8", "pitch.js?v=8", "scene.js?v=8", "manifest.webmanifest", "icon-180.png", "icon-512.png",
+const CACHE = "banjo-v9";
+const FILES = ["./", "index.html", "style.css?v=9", "app.js?v=9", "pitch.js?v=9", "tracker.js?v=9", "scene.js?v=9", "manifest.webmanifest", "icon-180.png", "icon-512.png",
   "art/leather.jpg", "art/poster.webp", "art/peghead.jpg", "art/skin.jpg", "art/star.png",
   "vendor/three.module.js", "vendor/three.core.js", "vendor/RoomEnvironment.js", "vendor/RoundedBoxGeometry.js"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
