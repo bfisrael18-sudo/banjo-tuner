@@ -8,6 +8,7 @@ let audio, stream, source, analyser, frame, starting = false, started = 0, peak 
 let tone, mutedUntil = 0, recent = [], lastHeard = 0, lastRun = 0;
 let target = 0, shownCents = 0, speed = 0, inTune = false, shown = null, smooth = 0, hearing = false;
 let banjo = null, view = "pegs";
+let lastSignal = 0, retries = 0, reviving = false;   // for a mic that goes silent
 let held = null, votes = [], others = 0, level = 0;   // the string this pluck belongs to
 
 const midiOf = i => TUNINGS[tuning].midi[i] + capo;
@@ -139,11 +140,16 @@ function listen(now) {
   frame = requestAnimationFrame(listen);
   if (now - lastRun < 60) return;
   lastRun = now;
-  if (now < mutedUntil) return;
+  if (audio.state !== "running") audio.resume();   // a call or an alert can pause it
+  if (now < mutedUntil) { lastSignal = now; return; }
+  if (reviving) return;
   const buf = new Float32Array(analyser.fftSize);
   analyser.getFloatTimeDomainData(buf);
+  // a working mic always carries a little room noise; dead silence means the iPhone has lost it
+  peak = 0;
   for (const v of buf) peak = Math.max(peak, Math.abs(v));
-  if (now - started > 4000 && peak < 0.0005) return clearMeter("NO SOUND · TAP TWICE");
+  if (peak > 0.00005) { lastSignal = now; if (retries) { retries = 0; clearMeter(idleText()); } }
+  else if (now - lastSignal > 1500) return revive(now);
   // a jump in loudness is a new pluck, which may be a different string
   const loud = Math.sqrt(buf.reduce((s, v) => s + v * v, 0) / buf.length);
   if (loud > 0.004 && loud > level * 1.5) { held = null; votes = []; others = 0; }
@@ -196,22 +202,52 @@ function stop() {
   clearMeter(idleText());
 }
 
+const MIC = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } };
+// a new audio engine every time: one left over from playing a tone can hear only silence on an iPhone
+function freshAudio() {
+  tone?.stop();
+  audio?.close().catch(() => {});
+  audio = null;
+  return context();
+}
+function connect() {
+  source?.disconnect();
+  source = audio.createMediaStreamSource(stream);
+  analyser = audio.createAnalyser();
+  analyser.fftSize = 4096;
+  source.connect(analyser);
+}
+// silent mic: rebuild the audio engine, then ask for the mic again, then tell the player
+async function revive(now) {
+  lastSignal = now;
+  if (++retries > 2) { retries = 3; return clearMeter("NO SOUND · TAP TWICE"); }
+  reviving = true;
+  try {
+    if (retries === 2) {
+      stream.getTracks().forEach(t => t.stop());
+      const next = await navigator.mediaDevices.getUserMedia(MIC);
+      if (!stream) next.getTracks().forEach(t => t.stop());   // stopped while we waited
+      else stream = next;
+    }
+    if (stream) { freshAudio(); connect(); await audio.resume(); }
+  } catch (e) { console.warn(e); }
+  reviving = false;
+  lastSignal = performance.now();
+}
+
 async function start() {
   if (starting) return;
   starting = true;
   try {
     session("play-and-record");
-    const ctx = context();
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+    const ctx = freshAudio();
+    stream = await navigator.mediaDevices.getUserMedia(MIC);
     await ctx.resume();   // the iPhone can pause audio while it asks for the mic
-    source = ctx.createMediaStreamSource(stream);
-    analyser = ctx.createAnalyser();
-    analyser.fftSize = 4096;
-    source.connect(analyser);
+    connect();
     $("tuner").setAttribute("aria-label", "Stop tuner");
     clearMeter("PLUCK A STRING");
-    started = performance.now();
-    peak = 0;
+    started = lastSignal = performance.now();
+    retries = 0;
     mutedUntil = 0;
     frame = requestAnimationFrame(listen);
   } catch (e) {
@@ -281,7 +317,7 @@ new ResizeObserver(placeOnPoster).observe($("stage"));
 // without 3D the string buttons still work, in a plain row
 async function load3d() {
   try {
-    const { createBanjo } = await import("./scene.js?v=7");
+    const { createBanjo } = await import("./scene.js?v=8");
     banjo = createBanjo($("banjo"));
     banjo.onDraw((points, settled) => {
       place(points);
