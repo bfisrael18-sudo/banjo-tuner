@@ -76,6 +76,15 @@ function chooseString(mag, quiet, rate, targets) {
   return { i: best, scores };
 }
 
+// What is new since just before the pluck, so that a string still ringing from earlier does not vote
+function since(mag, before) {
+  if (!before) return mag;
+  const fresh = new Float32Array(mag.length);
+  let added = 0, all = 0;
+  for (let k = 0; k < mag.length; k++) { fresh[k] = Math.max(0, mag[k] - before[k]); added += fresh[k] * fresh[k]; all += mag[k] * mag[k]; }
+  return added > 0.25 * all ? fresh : mag;   // a soft repeat of the same note adds little: use everything
+}
+
 // The plain pitch of what is loudest, if it is nowhere near the string (or any string) in any octave
 function farOut(buf, mag, quiet, rate, targets, locked) {
   const rough = PT.detectPitch(buf.subarray(SIZE - 4096), rate);
@@ -140,7 +149,7 @@ function combine(history, targets) {
 
 function createTracker() {
   let floor = 0, level = 0, quiet = null, held = null, sum = null, frames = 0, sinceNote = 0, stronger = 0;
-  let history = [], fullest = 0, turned = 0, good = 0, shown = null, cents = 0, lastRead = -1e9, pluckedAt = -1e9;
+  let previous = null, before = null, history = [], fullest = 0, turned = 0, good = 0, shown = null, cents = 0, lastRead = -1e9, pluckedAt = -1e9;
   const clear = () => { held = null; sum = null; frames = 0; history = []; fullest = 0; turned = 0; stronger = 0; good = 0; };
   return {
     size: SIZE, step: 50, green: 2,
@@ -152,9 +161,11 @@ function createTracker() {
       for (let i = SIZE - n; i < SIZE; i++) power += buf[i] * buf[i];
       const loud = Math.sqrt(power / n);
       floor = Math.max(1e-5, floor ? Math.min(floor * 1.015, loud) : Math.min(loud, 0.01));
-      if (loud > Math.max(0.003, level * 1.5, floor * 3)) { clear(); pluckedAt = now; }
+      const onset = loud > Math.max(0.003, level * 1.5, floor * 3);
+      if (onset) { if (now - pluckedAt > 300) before = previous; clear(); pluckedAt = now; }
       level = loud;
       const mag = spectrum(buf);
+      previous = mag;
       const ringing = loud > Math.max(0.0015, floor * 1.8);
       if (!ringing && now - pluckedAt > 400 && loud < 0.012) {
         // nothing is being played: remember what the room sounds like
@@ -175,7 +186,7 @@ function createTracker() {
         frame = [{ h: 1, cents: PT.centsBetween(far.f, targets[i]), share: 1, snr: 99 }];
       } else {
         if (i === null) {
-          const c = chooseString(mag, quiet, rate, targets), top = Math.max(...c.scores);
+          const c = chooseString(since(mag, before), quiet, rate, targets), top = Math.max(...c.scores);
           if (top > 0) {
             sum = sum ? sum.map((v, k) => v + c.scores[k]) : c.scores;
             frames++;
