@@ -1,7 +1,7 @@
 // Turns snapshots from the mic into "which string, and how far out".
 // 1. A long-window spectrum, with whatever was sounding before the pluck (hum, a neighbor's note) set aside.
 // 2. The string is chosen once per pluck, from how well each string's overtones explain the sound.
-// 3. The pitch comes from that string's own fundamental, or its 2nd or 3rd overtone if the mic barely hears it.
+// 3. The pitch is agreed between that string's overtones over the last moments of the note.
 const PT = typeof require !== "undefined" ? require("./pitch.js") : { detectPitch, centsBetween, nearestString };
 
 const SIZE = 8192, FFT = 32768;
@@ -89,30 +89,45 @@ function farOut(buf, mag, quiet, rate, targets, locked) {
   return found && found.amp > 0.5 * loudest ? { i, f: found.f } : null;
 }
 
-// Frequency of one string's fundamental, or null if it cannot be measured well
-function measure(mag, quiet, rate, i, targets, expect) {
-  const mate = octaveMate(i, targets), lower = mate >= 0 && targets[i] < targets[mate];
-  const p = [1, 2, 3].map(h => {
-    const found = (expect && peakNear(mag, quiet, rate, h * expect, 25)) || peakNear(mag, quiet, rate, h * targets[i], h === 1 ? 160 : 140);
-    // strings are a little stiff, so overtones sit slightly high
-    return found && { ...found, f1: found.f / h / Math.sqrt((1 + 5e-5 * h * h) / (1 + 5e-5)) };
-  });
-  const strongest = Math.max(0, ...p.map(x => x?.amp || 0));
-  const agree = (a, b) => a && b && Math.abs(PT.centsBetween(a.f1, b.f1)) < 12;
-  const good = (x, share) => x && x.snr > 8 && x.amp > share * strongest;
-  const [one, two, three] = p;
-  // lower of an octave pair: the upper string has nothing at this fundamental, so trust it even when faint
-  if (lower && good(one, 0.03)) return one.f1;
-  // upper of a pair: the other string's overtones land on its 1st and 2nd, so its 3rd is the cleanest
-  if (mate >= 0 && !lower) return good(one, 0.6) ? one.f1 : [three, two, one].find(x => good(x, 0.08))?.f1 ?? null;
-  if (good(one, 0.12) || (one && one.snr > 8 && (agree(one, two) || agree(one, three)))) return one.f1;
-  return [two, three, one].find(x => x && x.amp > 0.12 * strongest)?.f1 ?? null;
+// What each overtone of one string says about its pitch, in cents from the target.
+// On a real banjo they do not quite agree, and the lowest one is often faint and pulled off.
+function overtones(mag, quiet, rate, i, targets, expect) {
+  const found = [];
+  for (let h = 1; h <= 6 && h * targets[i] < 4500; h++) {
+    const stretch = h * Math.sqrt((1 + 3e-5 * h * h) / (1 + 3e-5));   // strings are a little stiff
+    const p = expect ? peakNear(mag, quiet, rate, stretch * expect, 22) : peakNear(mag, quiet, rate, stretch * targets[i], h === 1 ? 150 : 100);
+    if (p) found.push({ h, cents: PT.centsBetween(p.f / stretch, targets[i]), amp: p.amp, snr: p.snr });
+  }
+  const strongest = Math.max(0, ...found.map(x => x.amp));
+  return found.filter(x => x.amp > 0.07 * strongest).map(x => ({ ...x, share: x.amp / strongest }));
+}
+
+const middle = list => { const s = [...list].sort((a, b) => a - b), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+
+// One figure from the last moments of a note: strong, steady overtones count most, strays are left out
+function combine(history) {
+  const parts = [];
+  for (let h = 1; h <= 6; h++) {
+    const seen = history.map(frame => frame.find(x => x.h === h)).filter(Boolean);
+    if (!seen.length) continue;
+    const value = middle(seen.map(x => x.cents)), wander = middle(seen.map(x => Math.abs(x.cents - value)));
+    const share = seen.reduce((t, x) => t + x.share, 0) / history.length;
+    parts.push({ value, weight: Math.sqrt(share) * (seen.length / history.length) / (1 + (wander / 2.5) ** 2) });
+  }
+  if (!parts.length) return null;
+  parts.sort((a, b) => a.value - b.value);
+  let seen = 0;
+  const half = parts.reduce((t, p) => t + p.weight, 0) / 2, centre = parts.find(p => (seen += p.weight) >= half).value;
+  // blend the ones near the middle one, fading out those further away
+  let total = 0, sum = 0;
+  for (const p of parts) { const w = p.weight * Math.exp(-(((p.value - centre) / 5) ** 2)); total += w; sum += w * p.value; }
+  return sum / total;
 }
 
 function createTracker() {
   let floor = 0, level = 0, quiet = null, held = null, sum = null, frames = 0, sinceNote = 0, stronger = 0;
-  let recent = [], good = 0, shown = null, cents = 0, lastRead = -1e9, pluckedAt = -1e9;
-  const clear = () => { held = null; sum = null; frames = 0; recent = []; stronger = 0; good = 0; };
+  let history = [], fullest = 0, turned = 0, good = 0, shown = null, cents = 0, lastRead = -1e9, pluckedAt = -1e9;
+  const clear = () => { held = null; sum = null; frames = 0; history = []; fullest = 0; turned = 0; stronger = 0; good = 0; };
   return {
     size: SIZE, step: 50, green: 2,
     reset() { clear(); shown = null; level = 0; },
@@ -140,9 +155,10 @@ function createTracker() {
 
       // Far out of tune, as after restringing: the overtones land in the wrong places, so go by the plain pitch
       const far = good < 3 ? farOut(buf, mag, quiet, rate, targets, locked) : null;
-      let i = locked ?? held, f = null;
+      let i = locked ?? held, frame = null;
       if (far) {
-        ({ i, f } = far);
+        i = far.i;
+        frame = [{ h: 1, cents: PT.centsBetween(far.f, targets[i]), share: 1, snr: 99 }];
       } else {
         if (i === null) {
           const c = chooseString(mag, quiet, rate, targets), top = Math.max(...c.scores);
@@ -159,18 +175,32 @@ function createTracker() {
           stronger = other ? stronger + 1 : 0;
           if (stronger >= 5) { clear(); return stale(); }
         }
-        const expect = recent.length > 2 && recent.i === i ? targets[i] * 2 ** (recent.at(-1) / 1200) : null;
-        if (i !== null) f = measure(mag, quiet, rate, i, targets, expect);
-        if (f === null) return stale();
+        if (i !== null) {
+          const last = history.i === i && history.length > 3 ? targets[i] * 2 ** (cents / 1200) : null;
+          frame = overtones(mag, quiet, rate, i, targets, shown === i ? last : null);
+          if (last && !frame.length) frame = overtones(mag, quiet, rate, i, targets, null);
+          // a bump from handling the banjo has no family of overtones
+          if (!frame.length || (frame.length < 2 && frame[0].snr < 40)) return stale();
+        }
+        if (!frame) return stale();
       }
-      const off = PT.centsBetween(f, targets[i]);
-      if (Math.abs(off) < 140) good++;
-      if (recent.length && (recent.i !== i || Math.abs(off - recent.at(-1)) > 40)) recent = [];
-      recent = Object.assign([...recent, off].slice(-5), { i });
+      if (history.i !== i) history = Object.assign([], { i });
+      // a nearly dead note wanders: keep the answer it gave while it was strong
+      const strength = Math.hypot(...frame.map(x => x.amp || 0));
+      fullest = Math.max(fullest, strength);
+      if (history.length >= 8 && strength < 0.15 * fullest) return stale();
+      history.push(frame);
+      if (history.length > 16) history.shift();
+      // a turning peg moves every overtone: forget the old pitch at once
+      turned = history.length > 3 && Math.abs(combine([frame]) - combine(history)) > 7 ? turned + 1 : 0;
+      if (turned >= 3) { history = Object.assign(history.slice(-3), { i }); turned = 0; }
+      const value = combine(history);
+      if (Math.abs(value) < 140) good++;
       lastRead = now;
-      if (recent.length < 2) return shown === null ? null : { i: shown, cents, live: false };
-      const sorted = [...recent].sort((a, b) => a - b), mid = sorted.length >> 1;
-      const value = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      // say nothing new until three looks in a row agree, so a bump or a scrape is not read as a note
+      const first = shown !== i;
+      const looks = history.slice(-3).map(x => combine([x]));
+      if (history.length < 2 || (first && (history.length < 3 || Math.max(...looks) - Math.min(...looks) > 12))) return shown === null ? null : { i: shown, cents, live: false };
       // hold small flickers still, follow a turning peg at once
       cents = shown === i ? cents + (value - cents) * (Math.abs(value - cents) < 2 ? 0.3 : 0.7) : value;
       shown = i;
